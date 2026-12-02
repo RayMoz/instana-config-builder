@@ -67,10 +67,25 @@ Wiederkehrende Feldgruppen liegen in `fragments/<name>.json` (`{"description": �
 und werden mit `{"$ref": "<name>"}` eingebunden – entweder als Listeneintrag (Felder werden an
 dieser Stelle eingefügt) oder als kompletter Wert von `fields`.
 
+## Übersetzungen
+
+Katalogtexte werden auf Deutsch geschrieben. Übersetzungen liegen in `i18n/<sprache>.json`:
+
+```json
+{ "language": "English", "texts": { "Abfrageintervall": "Polling interval" } }
+```
+
+Schlüssel ist der deutsche Originaltext. Übersetzt werden `name`, `category`, `note` sowie bei Feldern
+`description`, `label`, `keyLabel`, `keyPlaceholder` und `placeholder` – jeweils nur, wenn ein Eintrag
+existiert, sonst bleibt der deutsche Text. Ein Eintrag gilt überall, wo derselbe Text vorkommt (auch in
+Fragmenten). Wer eine Beschreibung ändert oder ein Plugin ergänzt, trägt die Übersetzung in
+`i18n/en.json` nach; `--missing` listet fehlende Texte.
+
 ## Prüfen
 
 ```bash
 python3 tools/validate_catalog.py --stats
+python3 tools/validate_catalog.py --missing   # fehlende Übersetzungen
 ```
 
 Geprüft werden u. a. Typen, Pflichtattribute, doppelte Schlüssel, unbekannte Attribute

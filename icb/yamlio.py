@@ -5,9 +5,16 @@ try:
 except ImportError:  # pragma: no cover - abhängig von der Umgebung
     yaml = None
 
+from .i18n import tr
 from .miniyaml import MiniYAMLError, mini_dump, mini_load
 
 BACKEND = "PyYAML" if yaml is not None else "eingebaut"
+
+
+if yaml is not None:
+
+    class DuplicateKeyError(yaml.constructor.ConstructorError):
+        """Doppelter Schlüssel – unabhängig von der Sprache der Meldung erkennbar."""
 
 
 def _unique_key_loader():
@@ -21,10 +28,10 @@ def _unique_key_loader():
         for key_node, _ in node.value:
             key = loader.construct_object(key_node, deep=deep)
             if key in seen:
-                raise yaml.constructor.ConstructorError(
-                    "beim Lesen eines Mappings",
+                raise DuplicateKeyError(
+                    tr("srv.yaml.mapping"),
                     node.start_mark,
-                    "doppelter Schlüssel '%s' (zuerst in Zeile %d)" % (key, seen[key] + 1),
+                    tr("srv.yaml.dupKeyFirst", key=key, line=seen[key] + 1),
                     key_node.start_mark,
                 )
             seen[key] = key_node.start_mark.line
@@ -54,16 +61,14 @@ def load_yaml(text, strict=True):
         try:
             return mini_load(text), warnings
         except MiniYAMLError as e:
-            if "doppelter" not in str(e):
+            if not e.duplicate:
                 raise
             return mini_load(text, allow_dup=True, warnings=warnings), warnings
     try:
         return yaml.load(text, Loader=_unique_key_loader()), warnings
-    except yaml.constructor.ConstructorError as e:
-        if strict or "doppelter" not in str(e):
+    except DuplicateKeyError:
+        if strict:
             raise
         loader = type("PermissiveLoader", (yaml.SafeLoader,), {})
         loader.add_constructor("tag:yaml.org,2002:value", lambda ldr, node: ldr.construct_scalar(node))
-        return yaml.load(text, Loader=loader), [
-            "Doppelte Schlüssel gefunden – jeweils der spätere Wert gilt."
-        ]
+        return yaml.load(text, Loader=loader), [tr("srv.yaml.dupKeys")]

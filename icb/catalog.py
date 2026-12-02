@@ -260,3 +260,80 @@ def load_catalog(directory=None, strict=True):
         o["fields"] = [_to_internal(f) for f in p["fields"]]
         internal.append(o)
     return internal, categories, errors
+
+
+# --- Übersetzung der Katalogtexte -------------------------------------------------------------
+# catalog/i18n/<code>.json: {"language": "English", "texts": {"<deutscher Text>": "<Übersetzung>"}}
+# Schlüssel ist der deutsche Originaltext; dadurch gilt eine Übersetzung auch für Fragmente und
+# wiederkehrende Beschreibungen. Fehlt ein Eintrag, bleibt der deutsche Text stehen.
+
+TEXT_PLUGIN_ATTRS = ("name", "cat", "note")
+TEXT_FIELD_ATTRS = ("d", "label", "kl", "kph", "ph")
+REQUIRED_FIELD_ATTRS = ("d", "label", "kl")  # müssen für eine vollständige Übersetzung abgedeckt sein
+
+
+def i18n_dir(directory=None):
+    return os.path.join(directory or default_dir(), "i18n")
+
+
+def catalog_languages(directory=None):
+    try:
+        names = os.listdir(i18n_dir(directory))
+    except OSError:
+        return []
+    return sorted(n[:-5] for n in names if n.endswith(".json"))
+
+
+def load_texts(lang, directory=None):
+    """Übersetzungstabelle einer Sprache ({} für Deutsch oder unbekannte Sprachen)."""
+    if not lang or lang not in catalog_languages(directory):
+        return {}
+    with open(os.path.join(i18n_dir(directory), lang + ".json"), encoding="utf-8") as fh:
+        return json.load(fh).get("texts", {})
+
+
+def _tr_fields(fields, texts):
+    for f in fields:
+        for a in TEXT_FIELD_ATTRS:
+            v = f.get(a)
+            if isinstance(v, str) and v in texts:
+                f[a] = texts[v]
+        for sub in ("f", "alts"):
+            if isinstance(f.get(sub), list):
+                _tr_fields(f[sub], texts)
+
+
+def translate(plugins, categories, texts):
+    """Kopie von Plugins (interne Form) und Kategorien mit übersetzten Texten."""
+    if not texts:
+        return plugins, categories
+    plugins = copy.deepcopy(plugins)
+    for p in plugins:
+        for a in TEXT_PLUGIN_ATTRS:
+            v = p.get(a)
+            if isinstance(v, str) and v in texts:
+                p[a] = texts[v]
+        _tr_fields(p.get("fields", []), texts)
+    return plugins, [texts.get(c, c) for c in categories]
+
+
+def _collect(fields, out):
+    for f in fields:
+        for a in REQUIRED_FIELD_ATTRS:
+            if isinstance(f.get(a), str) and f[a]:
+                out.add(f[a])
+        for sub in ("f", "alts"):
+            if isinstance(f.get(sub), list):
+                _collect(f[sub], out)
+
+
+def untranslated(lang, directory=None):
+    """Texte (Beschreibungen, Hinweise, Kategorien …), für die in <lang> eine Übersetzung fehlt."""
+    plugins, categories, _ = load_catalog(directory, strict=False)
+    texts = load_texts(lang, directory)
+    need = set(categories)
+    for p in plugins:
+        if p.get("note"):
+            need.add(p["note"])
+        _collect(p["fields"], need)
+    return sorted(t for t in need if t not in texts)

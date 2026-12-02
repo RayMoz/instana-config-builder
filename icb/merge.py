@@ -13,6 +13,7 @@ base_first und lists bleiben als Parameter für Tests und Experimente.
 import os
 import re
 
+from .i18n import tr
 from .yamlio import load_yaml
 
 AGENT_NAME = re.compile(r"^configuration(-[^/\\]+)?\.yaml$")
@@ -94,13 +95,10 @@ def merge_files(paths, base_first=True, lists="merge", read=None):
         entry = {"path": p, "name": name, "dir": os.path.dirname(p), "used": True, "note": ""}
         if not AGENT_NAME.match(name):
             entry["used"] = False
-            entry["note"] = "Name passt nicht zu configuration.yaml bzw. configuration-<suffix>.yaml – der Agent liest die Datei nicht."
+            entry["note"] = tr("srv.merge.badName")
         elif name in names:
-            entry["note"] = (
-                "Gleicher Dateiname wie %s – auf dem Agenten kann es nur eine Datei dieses Namens geben."
-                % names[name]
-            )
-            warnings.append("„%s“ ist mehrfach ausgewählt." % name)
+            entry["note"] = tr("srv.merge.sameName", other=names[name])
+            warnings.append(tr("srv.merge.dupSelected", name=name))
         names.setdefault(name, p)
         order.append(entry)
 
@@ -113,17 +111,17 @@ def merge_files(paths, base_first=True, lists="merge", read=None):
             doc, w = load_yaml(read(e["path"]), strict=False)
         except Exception as ex:  # noqa: BLE001
             e["used"] = False
-            e["note"] = "Nicht lesbar: %s" % ex
+            e["note"] = tr("srv.merge.unreadable", err=ex)
             warnings.append("%s: %s" % (e["name"], ex))
             continue
         for x in w:
             warnings.append("%s: %s" % (e["name"], x))
         if doc is None:
-            e["note"] = e["note"] or "leer"
+            e["note"] = e["note"] or tr("srv.merge.empty")
             continue
         if not isinstance(doc, dict):
             e["used"] = False
-            e["note"] = "Kein YAML-Mapping auf oberster Ebene – wird übersprungen."
+            e["note"] = tr("srv.merge.noMapping")
             continue
         e["keys"] = list(doc.keys())
         m.merge(data, doc, _label(e, order))
@@ -194,7 +192,7 @@ def to_yaml(data, origin=None, history=None):
         h = history.get(path)
         if h and len(h) > 1:
             prev = ", ".join("%s: %s" % (f, _short(v)) for f, v in h[:-1])
-            return "  # %s  ⟵ überschreibt %s" % (src, prev)
+            return "  # %s  ⟵ %s %s" % (src, tr("srv.merge.overrides"), prev)
         return "  # %s" % src
 
     def emit(v, ind, path):

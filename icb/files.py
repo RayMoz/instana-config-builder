@@ -4,6 +4,7 @@ import datetime
 import os
 import shutil
 
+from .i18n import tr
 from .importer import import_yaml
 
 
@@ -14,7 +15,7 @@ def _abs(p):
 def open_file(path, catalog_by_key):
     p = _abs(path)
     if os.path.isdir(p):
-        raise ValueError("%s ist ein Verzeichnis" % p)
+        raise ValueError(tr("srv.isDir", path=p))
     with open(p, encoding="utf-8") as fh:
         res = import_yaml(fh.read(), catalog_by_key)
     res["path"] = p
@@ -56,9 +57,9 @@ def list_dir(d):
 def save_file(path, text, overwrite=False, backup=True):
     target = _abs(path)
     if os.path.isdir(target):
-        return {"ok": False, "message": "%s ist ein Verzeichnis – bitte einen Dateinamen angeben." % target}
+        return {"ok": False, "message": tr("srv.saveIsDir", path=target)}
     if os.path.exists(target) and not overwrite:
-        return {"ok": False, "exists": True, "path": target, "message": "%s existiert bereits." % target}
+        return {"ok": False, "exists": True, "path": target, "message": tr("srv.exists", path=target)}
     try:
         os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
         bak = None
@@ -68,8 +69,6 @@ def save_file(path, text, overwrite=False, backup=True):
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(text)
     except OSError as e:
-        return {"ok": False, "message": "Speichern fehlgeschlagen: %s" % e}
-    msg = "Gespeichert: %s" % target
-    if bak:
-        msg += " (vorherige Version: %s)" % os.path.basename(bak)
+        return {"ok": False, "message": tr("srv.saveFailed", err=e)}
+    msg = tr("srv.savedBak", path=target, bak=os.path.basename(bak)) if bak else tr("srv.saved", path=target)
     return {"ok": True, "message": msg, "path": target}

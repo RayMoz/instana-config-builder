@@ -19,6 +19,105 @@ const store = {
     } catch (e) {}
   },
 };
+/* ---------------- Sprache ----------------
+   Texte in web/i18n/<code>.json; fehlende Schlüssel fallen auf Deutsch zurück. */
+const CUSTOM_CAT = "\u0000custom"; // interne Gruppe für eigene Schlüssel (Anzeige: t("cat.customGroup"))
+let LANG = "de",
+  MSG = {},
+  MSG_DE = {};
+function t(key, p) {
+  let s = MSG[key] ?? MSG_DE[key] ?? key;
+  if (p) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m));
+  return s;
+}
+async function loadLang(code) {
+  const get = async (c) => {
+    const r = await fetch("/i18n/" + c + ".json");
+    return r.ok ? r.json() : {};
+  };
+  if (!MSG_DE._meta) MSG_DE = await get("de");
+  MSG = code === "de" ? MSG_DE : await get(code);
+  LANG = code;
+  document.documentElement.lang = code;
+  try {
+    localStorage.setItem("icb-lang", code);
+  } catch (e) {}
+}
+/* bevorzugte Sprache: gespeicherte Wahl, sonst Browsersprache, sonst Deutsch */
+function pickLang(avail) {
+  const codes = avail.map((x) => x.code);
+  let stored = null;
+  try {
+    stored = localStorage.getItem("icb-lang");
+  } catch (e) {}
+  for (const c of [stored, ...(navigator.languages || [navigator.language])]) {
+    if (!c) continue;
+    if (codes.includes(c)) return c;
+    const b = c.split("-")[0].toLowerCase();
+    if (codes.includes(b)) return b;
+  }
+  return "de";
+}
+/* statische Texte aus index.html (data-i18n*) */
+function applyStatic() {
+  const attr = { title: "title", placeholder: "placeholder", "aria-label": "aria-label" };
+  document.querySelectorAll("[data-i18n]").forEach((e) => (e.textContent = t(e.dataset.i18n)));
+  document.querySelectorAll("[data-i18n-html]").forEach((e) => (e.innerHTML = t(e.dataset.i18nHtml)));
+  for (const [a, name] of Object.entries(attr))
+    document.querySelectorAll("[data-i18n-" + a + "]").forEach((e) => e.setAttribute(name, t(e.getAttribute("data-i18n-" + a))));
+}
+function renderLangSwitch() {
+  const box = $("langSw");
+  box.querySelectorAll("button").forEach((b) => b.remove());
+  const langs = INFO.languages || [];
+  box.hidden = langs.length < 2;
+  for (const l of langs)
+    box.append(
+      el(
+        "button",
+        {
+          type: "button",
+          class: "lang",
+          lang: l.code,
+          title: l.name,
+          "aria-pressed": String(l.code === LANG),
+          onclick: () => l.code !== LANG && switchLang(l.code),
+        },
+        l.code.toUpperCase(),
+      ),
+    );
+}
+async function loadCatalog() {
+  const cj = await getJSON("/api/catalog");
+  const custom = Object.values(BYKEY).filter((c) => c.custom);
+  CAT = cj.plugins;
+  CATS = cj.categories || [];
+  BYKEY = {};
+  CAT.forEach((c) => (BYKEY[c.key] = c));
+  custom.forEach((c) => (BYKEY[c.key] = BYKEY[c.key] || c));
+}
+const customEntry = (k) => ({ key: k, name: k, fields: [], src: "custom", cat: CUSTOM_CAT, custom: true });
+async function switchLang(code) {
+  const clean = lastText === savedText;
+  await loadLang(code);
+  await loadCatalog();
+  applyStatic();
+  renderLangSwitch();
+  $("ver").textContent = t("hdr.version", { version: INFO.version, n: CAT.length });
+  setFile(S.file);
+  renderCatalog();
+  renderEditor();
+  refresh();
+  /* nur die Kopfkommentare der Vorschau haben sich geändert – nicht als „geändert“ markieren */
+  if (clean) {
+    savedText = lastText;
+    persist();
+  }
+}
+async function getJSON(url) {
+  return (await fetch(url, { headers: { "X-ICB-Lang": LANG } })).json();
+}
+
 let filterMode = "all",
   sugN = 0,
   savedText = null;
@@ -51,8 +150,8 @@ function scalar(v, hint) {
   return q(s);
 }
 const pad = (n) => " ".repeat(n);
-function indentText(t, n) {
-  return t
+function indentText(txt, n) {
+  return txt
     .replace(/\s+$/, "")
     .split("\n")
     .map((l) => (l.trim() ? pad(n) + l : ""))
@@ -184,8 +283,8 @@ function generate() {
   const d = now.toISOString().slice(0, 10);
   const out = [
     "# Instana Agent – configuration.yaml",
-    "# Erzeugt mit dem Instana configuration.yaml Builder am " + d,
-    "# Änderungen werden vom Agent meist ohne Neustart übernommen (Ausnahmen siehe Doku).",
+    "# " + t("yaml.generated", { date: d }),
+    "# " + t("yaml.reload"),
     "",
   ];
   const warn = [];
@@ -204,14 +303,14 @@ function generate() {
         .filter((l) => /^[^ #-][^:]*:/.test(l))
         .map((l) => l.split(":")[0].trim().replace(/^'|'$/g, ""));
       ek.filter((k) => emitted.has(k)).forEach((k) =>
-        warn.push(key + ": „" + k + "“ steht im Formular und im zusätzlichen YAML."),
+        warn.push(t("warn.dupExtra", { key, k })),
       );
       body.push(indentText(extra, 2));
     }
     out.push("# " + c.name + (c.doc ? " – " + c.doc : ""));
     if (!body.length) {
-      out.push(key + ":", pad(2) + "# noch keine Werte gesetzt", "");
-      warn.push(c.name + ": noch keine Werte gesetzt (der Abschnitt bleibt leer).");
+      out.push(key + ":", pad(2) + "# " + t("yaml.noValues"), "");
+      warn.push(t("warn.empty", { name: c.name }));
       continue;
     }
     out.push(key + ":", ...body, "");
@@ -226,7 +325,7 @@ function collectIntWarnings(fields, vals, where, warn) {
     const v = vals[f.k];
     if (v == null || isRaw(v)) continue;
     if (f.t === "int" && String(v).trim() && !isNum(v))
-      warn.push(where + ": „" + f.k + "“ erwartet eine Zahl.");
+      warn.push(t("warn.int", { where, k: f.k }));
     if (f.t === "obj") collectIntWarnings(f.f, v, where, warn);
     if (f.t === "alt") {
       const a = altFor(f, v);
@@ -237,8 +336,8 @@ function collectIntWarnings(fields, vals, where, warn) {
   }
 }
 
-function highlight(t) {
-  return t
+function highlight(txt) {
+  return txt
     .split("\n")
     .map((l) => {
       const e = l.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -255,10 +354,9 @@ function refresh() {
   const { text, warn } = generate();
   lastText = text;
   $("yaml").innerHTML = highlight(text);
-  if (!S.order.length)
-    setStatus("info", "Links Plugins auswählen. Die Vorschau aktualisiert sich beim Tippen.");
+  if (!S.order.length) setStatus("info", t("status.start"));
   else if (warn.length) setStatus("warn", warn.join(" · "));
-  else setStatus("info", S.order.length + " Abschnitt(e). „Prüfen“ testet die YAML-Syntax.");
+  else setStatus("info", t("status.sections", { n: S.order.length }));
   persist();
 }
 function setStatus(kind, msg) {
@@ -281,7 +379,7 @@ function setFile(p) {
       el("b", { text: S.file.slice(i + 1) }),
       el("span", { class: "cfdir", text: S.file.slice(0, i) }),
     );
-  } else cf.append("(noch nicht gespeichert)");
+  } else cf.append(t("hdr.notSaved"));
   document.title = (S.file ? S.file.split(/[\\/]/).pop() + " – " : "") + "Instana configuration.yaml Builder";
 }
 
@@ -298,26 +396,20 @@ function renderCatalog() {
   const custom = S.order.filter((k) => !BYKEY[k] || BYKEY[k].custom);
   const box = $("cats");
   box.innerHTML = "";
-  const order = [...CATS, "Eigene"];
+  const order = [...CATS, CUSTOM_CAT];
   if (custom.length && filterMode !== "doc")
-    groups["Eigene"] = custom
+    groups[CUSTOM_CAT] = custom
       .filter((k) => !term || k.toLowerCase().includes(term))
       .map((k) => ({ key: k, name: k, fields: [], src: "custom" }));
   const cats = Object.keys(groups).sort(
     (a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99),
   );
   if (!cats.length) {
-    box.append(
-      el(
-        "p",
-        { class: "note" },
-        "Kein Plugin passt zur Suche. Unten lässt sich jeder Schlüssel frei hinzufügen.",
-      ),
-    );
+    box.append(el("p", { class: "note" }, t("cat.none")));
     return;
   }
   for (const cat of cats) {
-    const sec = el("div", { class: "cat" }, el("h3", { text: cat }));
+    const sec = el("div", { class: "cat" }, el("h3", { text: cat === CUSTOM_CAT ? t("cat.customGroup") : cat }));
     for (const c of groups[cat]) {
       const on = !!S.plugins[c.key];
       sec.append(
@@ -332,8 +424,8 @@ function renderCatalog() {
             el("span", { class: "k", text: c.key }),
           ),
           c.fields.length
-            ? el("span", { class: "tag doc", text: c.fields.length + " Opt." })
-            : el("span", { class: "tag", text: "frei" }),
+            ? el("span", { class: "tag doc", text: t("cat.opts", { n: c.fields.length }) })
+            : el("span", { class: "tag", text: t("cat.free") }),
         ),
       );
     }
@@ -375,12 +467,8 @@ function renderEditor() {
       el(
         "div",
         { class: "empty" },
-        el("p", null, el("b", null, "Noch keine Plugins ausgewählt.")),
-        el(
-          "p",
-          null,
-          "Wähle links die Sensoren, die du konfigurieren willst. Plugins mit „Opt.“ haben ein Formular mit den Optionen aus der IBM-Doku; bei „frei“ trägst du YAML direkt ein.",
-        ),
+        el("p", null, el("b", null, t("ed.empty.title"))),
+        el("p", null, t("ed.empty.text")),
       ),
     );
     return;
@@ -395,10 +483,10 @@ function renderEditor() {
     el(
       "div",
       { class: "edbar" },
-      el("span", { class: "lbl" }, S.order.length + " Abschnitt(e)"),
+      el("span", { class: "lbl" }, t("ed.sections", { n: S.order.length })),
       el("span", { class: "sp" }),
-      el("button", { type: "button", class: "btn small", onclick: () => setAll(true) }, "Alle einklappen"),
-      el("button", { type: "button", class: "btn small", onclick: () => setAll(false) }, "Alle ausklappen"),
+      el("button", { type: "button", class: "btn small", onclick: () => setAll(true) }, t("ed.collapseAll")),
+      el("button", { type: "button", class: "btn small", onclick: () => setAll(false) }, t("ed.expandAll")),
     ),
   );
   S.order.forEach((key, idx) => ed.append(renderCard(key, idx)));
@@ -441,7 +529,7 @@ function renderCard(key, idx) {
       "div",
       {
         class: "hd",
-        title: collapsed ? "Klicken zum Ausklappen" : "Klicken zum Einklappen",
+        title: collapsed ? t("card.clickExpand") : t("card.clickCollapse"),
         // Klick auf eine freie Stelle der Kopfzeile klappt um; Schaltflächen und Links behalten ihre Funktion
         onclick: (e) => {
           if (!e.target.closest("button, a, input, select, textarea")) toggle();
@@ -454,7 +542,7 @@ function renderCard(key, idx) {
           class: "chevbtn",
           "aria-expanded": String(!collapsed),
           "aria-controls": bdId,
-          "aria-label": (collapsed ? "Ausklappen: " : "Einklappen: ") + c.name,
+          "aria-label": t(collapsed ? "card.expand" : "card.collapse", { name: c.name }),
           onclick: toggle,
         },
         chevron(),
@@ -462,26 +550,26 @@ function renderCard(key, idx) {
       el("h2", { text: c.name }),
       el("code", { text: key }),
       collapsed
-        ? el("span", { class: "tag" + (n ? " doc" : "") }, n ? n + " gesetzt" : "leer")
+        ? el("span", { class: "tag" + (n ? " doc" : "") }, n ? t("card.setCount", { n }) : t("card.empty"))
         : null,
       el("span", { class: "sp" }),
-      c.doc ? el("a", { href: c.doc, target: "_blank", rel: "noopener" }, "Doku") : null,
+      c.doc ? el("a", { href: c.doc, target: "_blank", rel: "noopener" }, t("card.docs")) : null,
       el(
         "button",
-        { class: "btn small", title: "Nach oben", disabled: idx === 0, onclick: () => move(key, -1) },
+        { class: "btn small", title: t("card.up"), disabled: idx === 0, onclick: () => move(key, -1) },
         "↑",
       ),
       el(
         "button",
         {
           class: "btn small",
-          title: "Nach unten",
+          title: t("card.down"),
           disabled: idx === S.order.length - 1,
           onclick: () => move(key, 1),
         },
         "↓",
       ),
-      el("button", { class: "btn small danger", onclick: () => removePlugin(key) }, "Entfernen"),
+      el("button", { class: "btn small danger", onclick: () => removePlugin(key) }, t("card.remove")),
     ),
   );
   if (collapsed) {
@@ -491,21 +579,13 @@ function renderCard(key, idx) {
   const bd = el("div", { class: "bd", id: bdId });
   if (c.note) bd.append(el("div", { class: "note" }, c.note));
   if (c.src === "agent-template")
-    bd.append(
-      el(
-        "div",
-        { class: "note" },
-        "Optionen aus der Beispielkonfiguration des Agents. Neuere Sensorversionen kennen evtl. weitere Schlüssel – die lassen sich unten als zusätzliches YAML ergänzen.",
-      ),
-    );
+    bd.append(el("div", { class: "note" }, t("card.templateNote")));
   if (!c.fields.length)
     bd.append(
       el(
         "div",
         { class: "note" },
-        c.src === "custom"
-          ? "Eigener Schlüssel – Inhalt als YAML eintragen."
-          : "Für dieses Plugin sind keine Optionen im Katalog hinterlegt. Trage die Konfiguration aus der Doku als YAML ein.",
+        c.src === "custom" ? t("card.customNote") : t("card.noOptions"),
       ),
     );
   const osList = [...new Set(c.fields.flatMap((f) => f.os || []))];
@@ -514,9 +594,9 @@ function renderCard(key, idx) {
     const bar = el("div", {
       class: "osbar",
       role: "radiogroup",
-      "aria-label": "Optionen für Betriebssystem",
+      "aria-label": t("card.osAria"),
     });
-    bar.append(el("span", { class: "lbl" }, "Optionen für"));
+    bar.append(el("span", { class: "lbl" }, t("card.osFor")));
     for (const o of ["all", ...osList]) {
       bar.append(
         el(
@@ -533,7 +613,7 @@ function renderCard(key, idx) {
               rerender();
             },
           },
-          o === "all" ? "Alle" : OS_LABEL[o] || o,
+          o === "all" ? t("card.osAll") : OS_LABEL[o] || o,
         ),
       );
     }
@@ -547,19 +627,13 @@ function renderCard(key, idx) {
   }
   if (hidden)
     bd.append(
-      el(
-        "div",
-        { class: "note" },
-        hidden +
-          " Option(en) für andere Betriebssysteme ausgeblendet. Gesetzte Werte bleiben immer sichtbar.",
-      ),
+      el("div", { class: "note" }, t("card.osHidden", { n: hidden })),
     );
   const ta = el("textarea", {
     class: "inp",
     rows: c.fields.length ? 3 : 6,
     spellcheck: "false",
-    placeholder:
-      "weitere_option: wert\n# wird unter " + key + " eingefügt (2 Leerzeichen Einrückung automatisch)",
+    placeholder: t("card.extraPh", { key }),
   });
   ta.value = p.extra || "";
   ta.addEventListener("input", () => {
@@ -569,7 +643,7 @@ function renderCard(key, idx) {
   const det = el(
     "details",
     { class: "extra", open: !c.fields.length || p.extra ? true : null },
-    el("summary", null, c.fields.length ? "Zusätzliches YAML" : "YAML"),
+    el("summary", null, c.fields.length ? t("card.extra") : t("card.yaml")),
     ta,
   );
   bd.append(det);
@@ -603,7 +677,7 @@ function hasValue(v) {
 function label(f) {
   const dv =
     f.def !== undefined
-      ? el("span", { class: "dv" }, "Standard: ", el("code", { text: String(f.def) }))
+      ? el("span", { class: "dv" }, t("field.default"), el("code", { text: String(f.def) }))
       : null;
   return el(
     "div",
@@ -640,23 +714,19 @@ function renderField(f, container, rerender) {
         el(
           "div",
           { class: "ctl" },
-          el(
-            "span",
-            { class: "opt" },
-            "Als YAML bearbeitet (z. B. nach Import mit unbekannten Unterschlüsseln).",
-          ),
+          el("span", { class: "opt" }, t("field.rawNote")),
           el(
             "button",
             {
               class: "btn link",
               onclick: () => {
-                if (confirm("YAML verwerfen und zum Formular zurückkehren?")) {
+                if (confirm(t("field.rawConfirm"))) {
                   delete container[f.k];
                   rerender();
                 }
               },
             },
-            "Zum Formular",
+            t("field.toForm"),
           ),
         ),
       ),
@@ -670,7 +740,7 @@ function renderField(f, container, rerender) {
   };
   if (f.t === "alt") {
     const cur = altFor(f, v) || f.alts[0];
-    const sw = el("div", { class: "ctl altsw", role: "radiogroup", "aria-label": "Form" });
+    const sw = el("div", { class: "ctl altsw", role: "radiogroup", "aria-label": t("field.altAria") });
     f.alts.forEach((a, ix) => {
       const id = "alt-" + ++sugN;
       const r = el("input", {
@@ -681,7 +751,7 @@ function renderField(f, container, rerender) {
       });
       r.onchange = () => {
         const has = v != null && (Array.isArray(v) ? v.length : Object.keys(v).length);
-        if (has && !confirm("Eingaben verwerfen und Form wechseln?")) {
+        if (has && !confirm(t("field.altConfirm"))) {
           rerender();
           return;
         }
@@ -743,10 +813,10 @@ function renderField(f, container, rerender) {
           type: "button",
           onclick: () => {
             i.type = i.type === "password" ? "text" : "password";
-            b.textContent = i.type === "password" ? "Zeigen" : "Verbergen";
+            b.textContent = i.type === "password" ? t("field.show") : t("field.hide");
           },
         },
-        "Zeigen",
+        t("field.show"),
       );
       box.append(el("div", { class: "secret" }, i, b));
       break;
@@ -754,7 +824,7 @@ function renderField(f, container, rerender) {
     case "bool": {
       const s = el("select", { class: "inp" + (v ? " set" : "") });
       [
-        ["", "– nicht setzen –"],
+        ["", t("field.unset")],
         ["true", "true"],
         ["false", "false"],
       ].forEach(([a, b]) => s.append(el("option", { value: a, text: b })));
@@ -768,7 +838,7 @@ function renderField(f, container, rerender) {
     }
     case "enum": {
       const s = el("select", { class: "inp" + (v ? " set" : "") });
-      s.append(el("option", { value: "", text: "– nicht setzen –" }));
+      s.append(el("option", { value: "", text: t("field.unset") }));
       const opts = [...f.opts];
       if (v && !opts.includes(v)) opts.push(v);
       opts.forEach((o) => s.append(el("option", { value: o, text: o })));
@@ -781,23 +851,23 @@ function renderField(f, container, rerender) {
       break;
     }
     case "list": {
-      const t = el("textarea", {
+      const ta = el("textarea", {
         class: "inp" + (v && v.length ? " set" : ""),
         rows: Math.max(2, Math.min(8, (v || []).length + 1)),
         spellcheck: "false",
-        placeholder: "ein Eintrag pro Zeile" + (f.ph ? "\nz. B. " + f.ph : ""),
+        placeholder: t("field.listPh") + (f.ph ? "\n" + t("field.listPhEx", { ex: f.ph }) : ""),
       });
-      t.value = (v || []).join("\n");
-      t.addEventListener("input", () => {
-        t.classList.toggle("set", !!t.value.trim());
+      ta.value = (v || []).join("\n");
+      ta.addEventListener("input", () => {
+        ta.classList.toggle("set", !!ta.value.trim());
         set(
-          t.value
+          ta.value
             .split("\n")
             .map((x) => x.trim())
             .filter(Boolean),
         );
       });
-      box.append(t);
+      box.append(ta);
       if (f.ex && !(v && v.length))
         box.append(
           el(
@@ -812,7 +882,7 @@ function renderField(f, container, rerender) {
                   rerender();
                 },
               },
-              "Beispielwerte einsetzen",
+              t("field.useExamples"),
             ),
           ),
         );
@@ -822,11 +892,11 @@ function renderField(f, container, rerender) {
       const rows = (container[f.k] = v || []);
       const list = el("div");
       rows.forEach((r, i) => {
-        const a = el("input", { class: "inp", placeholder: f.kph || "Schlüssel", spellcheck: "false" });
+        const a = el("input", { class: "inp", placeholder: f.kph || t("field.key"), spellcheck: "false" });
         a.value = r[0] ?? "";
         const b = el("input", {
           class: "inp",
-          placeholder: f.vt === "bool" ? "true / false" : "Wert",
+          placeholder: f.vt === "bool" ? "true / false" : t("field.value"),
           spellcheck: "false",
         });
         b.value = r[1] ?? "";
@@ -848,7 +918,7 @@ function renderField(f, container, rerender) {
               "button",
               {
                 class: "btn small",
-                title: "Entfernen",
+                title: t("card.remove"),
                 onclick: () => {
                   rows.splice(i, 1);
                   rerender();
@@ -896,7 +966,7 @@ function renderField(f, container, rerender) {
           el(
             "div",
             { class: "ih" },
-            el("span", { text: "Eintrag " + (i + 1) }),
+            el("span", { text: t("field.entry", { n: i + 1 }) }),
             el("span", { class: "sp" }),
             el(
               "button",
@@ -907,7 +977,7 @@ function renderField(f, container, rerender) {
                   rerender();
                 },
               },
-              "Entfernen",
+              t("card.remove"),
             ),
           ),
         );
@@ -939,9 +1009,9 @@ function renderField(f, container, rerender) {
       const n = el("div", { class: "nest" });
       items.forEach((it, i) => {
         const nm = el("input", {
-          placeholder: f.kl || "Name",
+          placeholder: f.kl || t("field.name"),
           spellcheck: "false",
-          "aria-label": f.kl || "Name",
+          "aria-label": f.kl || t("field.name"),
         });
         nm.value = it.name || "";
         nm.addEventListener("input", () => {
@@ -966,7 +1036,7 @@ function renderField(f, container, rerender) {
                   rerender();
                 },
               },
-              "Entfernen",
+              t("card.remove"),
             ),
           ),
         );
@@ -986,7 +1056,7 @@ function renderField(f, container, rerender) {
                 rerender();
               },
             },
-            "+ " + (f.kl || "Eintrag"),
+            f.kl ? "+ " + f.kl : t("field.addEntry"),
           ),
         ),
       );
@@ -994,18 +1064,18 @@ function renderField(f, container, rerender) {
       break;
     }
     case "yaml": {
-      const t = el("textarea", {
+      const ta = el("textarea", {
         class: "inp" + (v ? " set" : ""),
         rows: Math.max(3, Math.min(12, String(v || f.ex || "").split("\n").length + 1)),
         spellcheck: "false",
         placeholder: f.ex || "",
       });
-      t.value = v || "";
-      t.addEventListener("input", () => {
-        t.classList.toggle("set", !!t.value.trim());
-        set(t.value);
+      ta.value = v || "";
+      ta.addEventListener("input", () => {
+        ta.classList.toggle("set", !!ta.value.trim());
+        set(ta.value);
       });
-      box.append(t);
+      box.append(ta);
       if (f.ex && !v)
         box.append(
           el(
@@ -1020,7 +1090,7 @@ function renderField(f, container, rerender) {
                   rerender();
                 },
               },
-              "Beispiel einsetzen",
+              t("field.useExample"),
             ),
           ),
         );
@@ -1036,7 +1106,7 @@ function renderField(f, container, rerender) {
           "button",
           {
             class: "btn link",
-            title: "Diesen Abschnitt frei als YAML bearbeiten",
+            title: t("field.asYaml.title"),
             onclick: () => {
               const out = [];
               emitField(f, container[f.k], 0, out);
@@ -1048,7 +1118,7 @@ function renderField(f, container, rerender) {
               rerender();
             },
           },
-          "Als YAML bearbeiten",
+          t("field.asYaml"),
         ),
       ),
     );
@@ -1060,7 +1130,7 @@ function renderField(f, container, rerender) {
 async function api(path, body) {
   const r = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-ICB-Lang": LANG },
     body: JSON.stringify(body),
   });
   return r.json();
@@ -1072,14 +1142,14 @@ $("bValidate").onclick = async () => {
 $("bCopy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(lastText);
-    setStatus("ok", "In die Zwischenablage kopiert.");
+    setStatus("ok", t("act.copied"));
   } catch (e) {
     const r = document.createRange();
     r.selectNodeContents($("yaml"));
     const s = getSelection();
     s.removeAllRanges();
     s.addRange(r);
-    setStatus("info", "Text markiert – mit Cmd/Strg+C kopieren.");
+    setStatus("info", t("act.selected"));
   }
 };
 $("bDownload").onclick = () => {
@@ -1093,12 +1163,12 @@ $("bDownload").onclick = () => {
   a.remove();
 };
 $("bNew").onclick = () => {
-  if (S.order.length && !confirm("Aktuelle Konfiguration verwerfen und neu beginnen?")) return;
+  if (S.order.length && !confirm(t("act.newConfirm"))) return;
   loadState([]);
   setFile("");
   savedText = null;
   refresh();
-  setStatus("info", "Neue, leere Konfiguration. Links Plugins auswählen.");
+  setStatus("info", t("act.newDone"));
 };
 $("bSave").onclick = () => {
   if (!S.file) {
@@ -1129,20 +1199,17 @@ function openResult(r, label) {
   const names = r.plugins.map((p) => (BYKEY[p.key] && BYKEY[p.key].name) || p.key);
   setStatus(
     r.warnings && r.warnings.length ? "warn" : "ok",
-    label +
-      ": " +
-      r.plugins.length +
-      " Abschnitt(e) eingelesen (" +
-      known +
-      " aus dem Katalog" +
-      (r.plugins.length - known ? ", " + (r.plugins.length - known) + " eigene" : "") +
-      "): " +
-      names.join(", ") +
-      (r.warnings && r.warnings.length ? " · " + r.warnings.join(" · ") : ""),
+    t("open.result", {
+      label,
+      n: r.plugins.length,
+      known,
+      own: r.plugins.length - known ? t("open.own", { n: r.plugins.length - known }) : "",
+      names: names.join(", "),
+    }) + (r.warnings && r.warnings.length ? " · " + r.warnings.join(" · ") : ""),
   );
   filterMode = "sel";
   document
-    .querySelectorAll(".chip")
+    .querySelectorAll(".filters .chip")
     .forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === "sel")));
   renderCatalog();
   return true;
@@ -1151,18 +1218,18 @@ async function importText(text, name) {
   if (
     S.order.length &&
     lastText !== savedText &&
-    !confirm("Ungespeicherte Änderungen verwerfen und „" + name + "“ einlesen?")
+    !confirm(t("import.confirm", { name }))
   )
     return false;
   const r = await api("/api/import", { yaml: text });
-  if (openResult(r, "„" + name + "“")) {
+  if (openResult(r, t("import.label", { name }))) {
     setFile("");
     savedText = null;
     S.uploadName = name;
     persist();
     setStatus(
       $("status").className.includes("warn") ? "warn" : "ok",
-      $("status").textContent + " · Hochgeladene Datei: beim Speichern Ort und Namen wählen.",
+      $("status").textContent + " · " + t("import.uploaded"),
     );
     return true;
   }
@@ -1203,11 +1270,11 @@ function openDialog(mode) {
   D.mode = mode;
   D.confirmOverwrite = null;
   D.sel = null;
-  $("dlgTitle").textContent = mode === "open" ? "Datei öffnen" : "Speichern unter";
-  $("dOk").textContent = mode === "open" ? "Öffnen" : "Speichern";
+  $("dlgTitle").textContent = mode === "open" ? t("dlg.openTitle") : t("dlg.saveTitle");
+  $("dOk").textContent = mode === "open" ? t("dlg.openBtn") : t("dlg.saveBtn");
   $("dUpload").hidden = mode !== "open";
   $("dBakWrap").hidden = mode === "open";
-  $("dNameLbl").textContent = mode === "open" ? "Datei" : "Dateiname";
+  $("dNameLbl").textContent = mode === "open" ? t("dlg.file") : t("dlg.fileName");
   const cur = S.file || INFO.output;
   const sep = INFO.sep || "/";
   const dir = cur.slice(0, cur.lastIndexOf(sep)) || sep;
@@ -1222,26 +1289,25 @@ function openDialog(mode) {
   $("dlg").showModal();
   setTimeout(() => $(mode === "open" ? "dDir" : "dName").focus(), 30);
 }
-function dmsg(t, kind) {
+function dmsg(msg, kind) {
   const m = $("dMsg");
-  m.hidden = !t;
-  m.textContent = t || "";
+  m.hidden = !msg;
+  m.textContent = msg || "";
   m.style.background = kind === "bad" ? "var(--bad-bg)" : "";
   m.style.color = kind === "bad" ? "var(--bad)" : "";
 }
 async function loadDir(d) {
-  const r = await (await fetch("/api/ls?dir=" + encodeURIComponent(d))).json();
+  const r = await getJSON("/api/ls?dir=" + encodeURIComponent(d));
   D.dir = r.dir;
   D.parent = r.parent;
   $("dDir").value = r.dir;
   const L = $("dList");
   L.innerHTML = "";
   if (r.error) {
-    L.append(el("div", { class: "none" }, "Kein Zugriff: " + r.error));
+    L.append(el("div", { class: "none" }, t("dlg.noAccess", { err: r.error })));
     return;
   }
-  if (!r.entries.length)
-    L.append(el("div", { class: "none" }, "Keine Unterordner oder YAML-Dateien in diesem Verzeichnis."));
+  if (!r.entries.length) L.append(el("div", { class: "none" }, t("dlg.emptyDir")));
   for (const e of r.entries) {
     const b = el(
       "button",
@@ -1298,12 +1364,12 @@ $("dOk").onclick = () => dialogOk();
 async function dialogOk() {
   let name = $("dName").value.trim();
   if (!name) {
-    dmsg(D.mode === "open" ? "Bitte eine Datei auswählen." : "Bitte einen Dateinamen eingeben.", "bad");
+    dmsg(D.mode === "open" ? t("dlg.pickFile") : t("dlg.enterName"), "bad");
     return;
   }
   const path = /^([\/~]|[A-Za-z]:)/.test(name) ? name : join(D.dir, name);
   if (D.mode === "open") {
-    if (S.order.length && lastText !== savedText && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
+    if (S.order.length && lastText !== savedText && !confirm(t("dlg.discard"))) return;
     const r = await api("/api/open", { path });
     if (!r.ok) {
       dmsg(r.message, "bad");
@@ -1331,33 +1397,28 @@ async function dialogOk() {
   }
   if (r.exists) {
     D.confirmOverwrite = path;
-    dmsg(
-      "„" +
-        name +
-        "“ existiert bereits. Nochmals auf „Überschreiben“ klicken, um die Datei zu ersetzen" +
-        ($("dBak").checked ? " (eine .bak-Sicherung wird angelegt)." : "."),
-    );
-    $("dOk").textContent = "Überschreiben";
+    dmsg(t($("dBak").checked ? "dlg.existsBak" : "dlg.exists", { name }));
+    $("dOk").textContent = t("dlg.overwrite");
     return;
   }
   dmsg(r.message, "bad");
 }
 $("dlg").addEventListener("close", () => {
-  $("dOk").textContent = D.mode === "open" ? "Öffnen" : "Speichern";
+  $("dOk").textContent = D.mode === "open" ? t("dlg.openBtn") : t("dlg.saveBtn");
 });
 
 /* Konfigurations-Repository */
 const R = { timer: null, target: null, confirm: false };
-function rmsg(t, kind) {
+function rmsg(msg, kind) {
   const m = $("rMsg");
-  m.hidden = !t;
-  m.textContent = t || "";
+  m.hidden = !msg;
+  m.textContent = msg || "";
   m.style.background = kind === "bad" ? "var(--bad-bg)" : "";
   m.style.color = kind === "bad" ? "var(--bad)" : "";
 }
 async function repoPreview() {
   R.confirm = false;
-  $("rOk").textContent = "Speichern";
+  $("rOk").textContent = t("dlg.saveBtn");
   const r = await api("/api/repo/target", {
     yaml: lastText,
     pattern: $("rPattern").value,
@@ -1372,23 +1433,23 @@ async function repoPreview() {
   }
   $("rRel").textContent = r.rel;
   if (!$("rName").value.trim())
-    $("rName").placeholder = r.used.name ? r.used.name + " (aus Tags)" : "z. B. availability-zone";
+    $("rName").placeholder = r.used.name ? t("repo.fromTags", { name: r.used.name }) : t("repo.namePh");
   $("rName").disabled = !/\{name\}/.test($("rPattern").value);
   $("rState").className = "tag" + (r.exists ? " warn" : " doc");
-  $("rState").textContent = r.exists ? "existiert bereits" : "neu";
+  $("rState").textContent = r.exists ? t("repo.exists") : t("repo.new");
   const T = $("rTags");
   T.innerHTML = "";
-  if (!r.tags.length) T.append(el("span", { class: "none", text: "keine – im Abschnitt Host unter tags setzen" }));
-  r.tags.forEach((t) => T.append(el("code", { class: "rtag", text: t })));
-  if (r.zone) T.append(el("code", { class: "rtag zone", text: "Zone: " + r.zone }));
+  if (!r.tags.length) T.append(el("span", { class: "none", text: t("repo.noTags") }));
+  r.tags.forEach((tag) => T.append(el("code", { class: "rtag", text: tag })));
+  if (r.zone) T.append(el("code", { class: "rtag zone", text: t("repo.zone", { zone: r.zone }) }));
   const notes = [];
-  if (r.missing.length) notes.push("Ohne Wert: " + r.missing.map((m) => "{" + m + "}").join(", ") + ".");
+  if (r.missing.length) notes.push(t("repo.missing", { list: r.missing.map((m) => "{" + m + "}").join(", ") }));
   notes.push(...(r.warnings || []));
   rmsg(notes.join(" "), r.warnings && r.warnings.length ? "bad" : "");
 }
 function openRepoDialog() {
   if (!S.order.length) {
-    setStatus("info", "Die Konfiguration ist leer – zuerst Plugins auswählen.");
+    setStatus("info", t("repo.empty"));
     return;
   }
   $("rDir").textContent = INFO.repo.dir;
@@ -1434,19 +1495,14 @@ $("rOk").onclick = async () => {
     savedText = lastText;
     S.uploadName = "";
     persist();
-    setStatus("ok", "Im Repository gespeichert: " + r.rel + " · „Fleet-Befehle …“ zeigt, wie die Datei verteilt wird.");
+    setStatus("ok", t("repo.saved", { rel: r.rel }));
     $("rdlg").close();
     return;
   }
   if (r.exists) {
     R.confirm = true;
-    rmsg(
-      "„" +
-        r.rel +
-        "“ existiert bereits. Nochmals auf „Überschreiben“ klicken, um die Datei zu ersetzen" +
-        ($("rBak").checked ? " (eine .bak-Sicherung wird angelegt)." : "."),
-    );
-    $("rOk").textContent = "Überschreiben";
+    rmsg(t($("rBak").checked ? "dlg.existsBak" : "dlg.exists", { name: r.rel }));
+    $("rOk").textContent = t("dlg.overwrite");
     return;
   }
   rmsg(r.message, "bad");
@@ -1475,13 +1531,9 @@ function renderMergeSel() {
   const seen = {};
   for (const p of files) {
     const n = baseName(p);
-    const note = !isAgentName(n)
-      ? "wird vom Agenten nicht gelesen"
-      : seen[n]
-        ? "gleicher Dateiname doppelt"
-        : "";
+    const note = !isAgentName(n) ? t("merge.notRead") : seen[n] ? t("merge.dupName") : "";
     seen[n] = true;
-    const rm = el("button", { type: "button", class: "btn small", title: "Aus der Auswahl entfernen", text: "Entfernen" });
+    const rm = el("button", { type: "button", class: "btn small", title: t("merge.removeSel"), text: t("card.remove") });
     rm.onclick = () => {
       S.mergeFiles = mFiles().filter((x) => x !== p);
       persist();
@@ -1498,12 +1550,12 @@ function renderMergeSel() {
       ),
     );
   }
-  if (!files.length) L.append(el("li", { class: "none", text: "Noch keine Dateien ausgewählt – links Dateien anhaken." }));
-  $("mCount").textContent = files.length + " Datei(en)";
+  if (!files.length) L.append(el("li", { class: "none", text: t("merge.none") }));
+  $("mCount").textContent = t("merge.count", { n: files.length });
   $("mRun").disabled = !files.length;
 }
 async function loadMergeDir(d) {
-  const r = await (await fetch("/api/ls?dir=" + encodeURIComponent(d))).json();
+  const r = await getJSON("/api/ls?dir=" + encodeURIComponent(d));
   M.dir = r.dir;
   M.parent = r.parent;
   S.mergeDir = r.dir;
@@ -1511,10 +1563,10 @@ async function loadMergeDir(d) {
   const L = $("mList");
   L.innerHTML = "";
   if (r.error) {
-    L.append(el("div", { class: "none" }, "Kein Zugriff: " + r.error));
+    L.append(el("div", { class: "none" }, t("dlg.noAccess", { err: r.error })));
     return;
   }
-  if (!r.entries.length) L.append(el("div", { class: "none" }, "Keine Unterordner oder YAML-Dateien."));
+  if (!r.entries.length) L.append(el("div", { class: "none" }, t("merge.emptyDir")));
   M.here = [];
   for (const e of r.entries) {
     const full = join(r.dir, e.name);
@@ -1535,7 +1587,7 @@ async function loadMergeDir(d) {
     L.append(
       el(
         "label",
-        { class: "mfile" + (isAgentName(e.name) ? "" : " dim"), title: isAgentName(e.name) ? full : "Der Agent liest nur configuration.yaml und configuration-*.yaml" },
+        { class: "mfile" + (isAgentName(e.name) ? "" : " dim"), title: isAgentName(e.name) ? full : t("merge.agentOnly") },
         cb,
         el("span", { class: "ic", text: "📄" }),
         el("span", { text: e.name }),
@@ -1577,14 +1629,14 @@ $("mClear").onclick = () => {
 };
 function showMergeYaml() {
   if (!M.res) return;
-  const t = $("mOrigin").checked ? M.res.annotated : M.res.yaml;
+  const txt = $("mOrigin").checked ? M.res.annotated : M.res.yaml;
   const esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  $("mYaml").innerHTML = t
+  $("mYaml").innerHTML = txt
     .split("\n")
     .map((l) => {
       const i = l.lastIndexOf("  # ");
       if (i < 0 || !$("mOrigin").checked) return highlight(l);
-      const c = esc(l.slice(i)).replace(/⟵ überschreibt.*/, (x) => '<span class="ovr">' + x + "</span>");
+      const c = esc(l.slice(i)).replace(/⟵.*/, (x) => '<span class="ovr">' + x + "</span>");
       return highlight(l.slice(0, i)) + '<span class="morig">' + c + "</span>";
     })
     .join("\n");
@@ -1610,7 +1662,7 @@ $("mRun").onclick = async () => {
   const C = $("mConf");
   C.innerHTML = "";
   $("mConfN").textContent = String(r.conflicts.length);
-  if (!r.conflicts.length) C.append(el("p", { class: "rhelp", text: "Keine Option wird in mehreren Dateien unterschiedlich gesetzt." }));
+  if (!r.conflicts.length) C.append(el("p", { class: "rhelp", text: t("merge.noConflicts") }));
   else {
     const tb = el("tbody");
     for (const c of r.conflicts) {
@@ -1629,7 +1681,7 @@ $("mRun").onclick = async () => {
         ),
       );
     }
-    C.append(el("table", { class: "mconf" }, el("thead", {}, el("tr", {}, el("th", { text: "Option" }), el("th", { text: "Endgültiger Wert" }), el("th", { text: "Überschrieben" }))), tb));
+    C.append(el("table", { class: "mconf" }, el("thead", {}, el("tr", {}, el("th", { text: t("merge.colOption") }), el("th", { text: t("merge.colFinal") }), el("th", { text: t("merge.colOverridden") }))), tb));
   }
   showMergeYaml();
   setTimeout(() => $("mResult").scrollIntoView({ behavior: "smooth", block: "start" }), 30);
@@ -1638,15 +1690,15 @@ $("mCopy").onclick = async () => {
   if (!M.res) return;
   try {
     await navigator.clipboard.writeText($("mOrigin").checked ? M.res.annotated : M.res.yaml);
-    $("mCopy").textContent = "Kopiert";
-    setTimeout(() => ($("mCopy").textContent = "Kopieren"), 1500);
+    $("mCopy").textContent = t("btn.copied");
+    setTimeout(() => ($("mCopy").textContent = t("btn.copy")), 1500);
   } catch (e) {
     /* Zwischenablage nicht verfügbar */
   }
 };
 $("mToEditor").onclick = async () => {
   if (!M.res) return;
-  if (await importText(M.res.yaml, "configuration-endgueltig.yaml")) $("mdlg").close();
+  if (await importText(M.res.yaml, t("merge.resultName"))) $("mdlg").close();
 };
 
 /* Fleet-Befehle (nur anzeigen) */
@@ -1679,7 +1731,7 @@ async function fleetUpdate(first) {
     renderFleetTags();
   }
   const notes = [...r.warnings];
-  if (lastText !== savedText) notes.unshift("Der Editor enthält ungespeicherte Änderungen – hochgeladen wird die gespeicherte Datei.");
+  if (lastText !== savedText) notes.unshift(t("fleet.unsaved"));
   msg.hidden = !notes.length;
   msg.textContent = notes.join(" · ");
   $("fScript").innerHTML = r.script
@@ -1693,20 +1745,20 @@ async function fleetUpdate(first) {
 function renderFleetTags() {
   const T = $("fTags");
   T.innerHTML = "";
-  for (const t of [...new Set([...F.options, ...F.tags])]) {
+  for (const tag of [...new Set([...F.options, ...F.tags])]) {
     const cb = el("input", { type: "checkbox" });
-    cb.checked = F.tags.includes(t);
+    cb.checked = F.tags.includes(tag);
     cb.onchange = () => {
-      F.tags = cb.checked ? [...F.tags, t] : F.tags.filter((x) => x !== t);
+      F.tags = cb.checked ? [...F.tags, tag] : F.tags.filter((x) => x !== tag);
       fleetUpdate();
     };
-    T.append(el("label", { class: "rtag fsel" }, cb, " --tag " + t));
+    T.append(el("label", { class: "rtag fsel" }, cb, " --tag " + tag));
   }
-  if (!F.options.length && !F.tags.length) T.append(el("span", { class: "none", text: "keine Tags gefunden" }));
+  if (!F.options.length && !F.tags.length) T.append(el("span", { class: "none", text: t("fleet.noTags") }));
 }
 function openFleetDialog() {
   if (!S.file) {
-    setStatus("info", "Bitte die Konfiguration zuerst speichern – am besten „Ins Repository …“.");
+    setStatus("info", t("fleet.saveFirst"));
     return;
   }
   $("fPath").textContent = S.file;
@@ -1735,10 +1787,10 @@ $("fBump").onclick = () => {
 $("fTagAdd").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   e.preventDefault();
-  const t = $("fTagAdd").value.trim();
-  if (!t) return;
-  if (!F.options.includes(t)) F.options.push(t);
-  if (!F.tags.includes(t)) F.tags.push(t);
+  const tag = $("fTagAdd").value.trim();
+  if (!tag) return;
+  if (!F.options.includes(tag)) F.options.push(tag);
+  if (!F.tags.includes(tag)) F.tags.push(tag);
   $("fTagAdd").value = "";
   renderFleetTags();
   fleetUpdate();
@@ -1747,8 +1799,8 @@ $("fCopy").onclick = async () => {
   if (!F.res) return;
   try {
     await navigator.clipboard.writeText(F.res.script);
-    $("fCopy").textContent = "Kopiert";
-    setTimeout(() => ($("fCopy").textContent = "Kopieren"), 1500);
+    $("fCopy").textContent = t("btn.copied");
+    setTimeout(() => ($("fCopy").textContent = t("btn.copy")), 1500);
   } catch (e) {
     /* Zwischenablage nicht verfügbar */
   }
@@ -1770,7 +1822,7 @@ function loadState(plugins) {
   S.collapsed = {};
   for (const p of plugins) {
     if (p.custom && !BYKEY[p.key])
-      BYKEY[p.key] = { key: p.key, name: p.key, fields: [], src: "custom", cat: "Eigene", custom: true };
+      BYKEY[p.key] = customEntry(p.key);
     S.plugins[p.key] = { key: p.key, values: p.values || {}, extra: p.extra || "" };
     S.order.push(p.key);
   }
@@ -1779,21 +1831,21 @@ function loadState(plugins) {
   refresh();
 }
 $("q").addEventListener("input", renderCatalog);
-document.querySelectorAll(".chip").forEach(
+document.querySelectorAll(".filters .chip").forEach(
   (c) =>
     (c.onclick = () => {
       filterMode = c.dataset.f;
-      document.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
+      document.querySelectorAll(".filters .chip").forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
       renderCatalog();
     }),
 );
 $("cadd").onclick = () => {
   const k = $("ckey").value.trim();
   if (!/^[A-Za-z0-9_.\-]+$/.test(k)) {
-    setStatus("bad", "Ungültiger Schlüssel. Erlaubt: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich.");
+    setStatus("bad", t("cat.custom.invalid"));
     return;
   }
-  if (!BYKEY[k]) BYKEY[k] = { key: k, name: k, fields: [], src: "custom", cat: "Eigene", custom: true };
+  if (!BYKEY[k]) BYKEY[k] = customEntry(k);
   $("ckey").value = "";
   addPlugin(k);
 };
@@ -1807,12 +1859,17 @@ $("optComments").onchange = (e) => {
 
 /* ---------------- Start ---------------- */
 (async () => {
-  const cj = await (await fetch("/api/catalog")).json();
-  CAT = cj.plugins;
-  CATS = cj.categories || [];
-  CAT.forEach((c) => (BYKEY[c.key] = c));
-  INFO = await (await fetch("/api/info")).json();
-  $("ver").textContent = "v" + INFO.version + " · " + CAT.length + " Plugins";
+  /* Sprache vor dem ersten Aufruf schätzen (der Server normalisiert), danach aus der Liste wählen */
+  LANG = pickLang([{ code: "de" }, { code: (navigator.language || "de").split("-")[0] }]);
+  try {
+    LANG = localStorage.getItem("icb-lang") || LANG;
+  } catch (e) {}
+  INFO = await getJSON("/api/info");
+  await loadLang(pickLang(INFO.languages || [{ code: "de" }]));
+  applyStatic();
+  renderLangSwitch();
+  await loadCatalog();
+  $("ver").textContent = t("hdr.version", { version: INFO.version, n: CAT.length });
   const saved = store.get();
   if (INFO.initial) {
     setFile(INFO.initial.path);
@@ -1826,7 +1883,7 @@ $("optComments").onchange = (e) => {
     S.comments = !!saved.comments;
     $("optComments").checked = S.comments;
     for (const k of saved.order) {
-      if (!BYKEY[k]) BYKEY[k] = { key: k, name: k, fields: [], src: "custom", cat: "Eigene", custom: true };
+      if (!BYKEY[k]) BYKEY[k] = customEntry(k);
     }
     S.order = saved.order.filter((k) => saved.plugins[k]);
     S.plugins = saved.plugins;

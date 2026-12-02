@@ -1154,3 +1154,42 @@ dialog.wide .dlg {
   gap: 4px;
   cursor: pointer;
 }
+
+/* Sprachumschalter (DE | EN …) im Kopf – gut sichtbar als Segment-Schalter */
+.langsw {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.langsw[hidden] {
+  display: none;
+}
+.langsw .lbl {
+  padding: 0 7px 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.langsw button.lang {
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.langsw button.lang:hover {
+  background: var(--accent-soft);
+}
+.langsw button.lang[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+  cursor: default;
+}

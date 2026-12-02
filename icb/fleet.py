@@ -11,6 +11,7 @@ Server und Token liest die CLI aus INSTANA_SERVER (Hostname ohne https://) und I
 import os
 import re
 
+from .i18n import tr
 from .repo import AGENT_NAME, extract
 
 AGENT_TYPE = "com.ibm.instana.agent"
@@ -74,34 +75,28 @@ def commands(path, config_name, version, tags, server="", dir_selectors=()):
     name = os.path.basename(path)
     warnings = []
     if not AGENT_NAME.match(name):
-        warnings.append(
-            "„%s“: Der Agent akzeptiert nur configuration.yaml oder configuration-<suffix>.yaml – "
-            "import-config übernimmt den Dateinamen." % name
-        )
+        warnings.append(tr("srv.fleet.badName", name=name))
     if not os.path.isfile(path):
-        warnings.append("Die Datei existiert nicht: %s" % path)
+        warnings.append(tr("srv.fleet.noFile", path=path))
     config_name = (config_name or "").strip()
     if not config_name:
-        warnings.append("Bitte einen Konfigurationsnamen angeben.")
+        warnings.append(tr("srv.fleet.nameMissing"))
     elif not _NAME_OK.match(config_name):
-        warnings.append("Konfigurationsname besser nur aus Buchstaben, Ziffern, . _ - bilden.")
+        warnings.append(tr("srv.fleet.nameChars"))
     version = (version or "").strip()
     if not _SEMVER.match(version):
-        warnings.append("Version bitte im Format 1.0.0 angeben (Semantic Versioning).")
+        warnings.append(tr("srv.fleet.version"))
     tags = [t.strip() for t in tags or [] if t and t.strip()]
     bad = [t for t in tags if not _SELECTOR.match(t)]
     if bad:
-        warnings.append("Tag-Selektor im Format key=wert angeben: %s" % ", ".join(bad))
+        warnings.append(tr("srv.fleet.selectorFormat", tags=", ".join(bad)))
     if not tags:
-        warnings.append("Ohne Tag-Selektor weiß update-config nicht, welche Agenten die Konfiguration erhalten.")
+        warnings.append(tr("srv.fleet.noSelector"))
     unused = [d for d in dir_selectors if d not in tags]
     if tags and unused:
-        warnings.append(
-            "Die Datei liegt unter %s, der Selektor lässt %s weg – update-config erreicht dann auch "
-            "Agenten außerhalb dieser Gruppe." % ("/".join(dir_selectors), ", ".join(unused))
-        )
+        warnings.append(tr("srv.fleet.partial", path="/".join(dir_selectors), missing=", ".join(unused)))
     if len(tags) > 1:
-        warnings.append("Mehrere --tag sind in der Preview-Doku nicht beschrieben – bitte in der Sandbox prüfen.")
+        warnings.append(tr("srv.fleet.multiTag"))
     server = re.sub(r"^https?://", "", (server or "").strip()).rstrip("/")
 
     srv = ["  --server %s \\" % sh(server)] if server else []
@@ -109,13 +104,13 @@ def commands(path, config_name, version, tags, server="", dir_selectors=()):
     cn = sh(config_name or "<name>")
     ver = sh(version or "<version>")
     lines = [
-        "# Erzeugt mit dem Instana configuration.yaml Builder – Befehle vor dem Ausführen prüfen.",
-        "# Voraussetzung:",
-        "#   export INSTANA_SERVER=%s   # Hostname ohne https://"
-        % (sh(server) if server else "instana.example.com"),
-        "#   export INSTANA_API_TOKEN=…   # Token mit Fleet-Management-Rechten",
+        "# " + tr("srv.fleet.header"),
+        "# " + tr("srv.fleet.prereq"),
+        "#   export INSTANA_SERVER=%s   # %s"
+        % (sh(server) if server else "instana.example.com", tr("srv.fleet.serverHint")),
+        "#   export INSTANA_API_TOKEN=…   # " + tr("srv.fleet.tokenHint"),
         "",
-        "# 1. Konfiguration hochladen (gibt die Configuration-ID aus)",
+        "# " + tr("srv.fleet.step1"),
         "instana-fleet import-config \\",
         *srv,
         "  --type %s \\" % AGENT_TYPE,
@@ -123,22 +118,22 @@ def commands(path, config_name, version, tags, server="", dir_selectors=()):
         "  --config-name %s \\" % cn,
         "  --config-version %s" % ver,
         "",
-        "# 2. Configuration-ID ermitteln – aus der Ausgabe von Schritt 1 übernehmen oder nachschlagen:",
+        "# " + tr("srv.fleet.step2"),
         "instana-fleet list-configs%s --type %s" % (" --server %s" % sh(server) if server else "", AGENT_TYPE),
-        "# ungeprüft (Ausgabeformat der Preview): ID per jq herausfiltern",
+        "# " + tr("srv.fleet.jq"),
         "# export CONFIGURATION_ID=$(instana-fleet list-configs%s --type %s \\"
         % (" --server %s" % sh(server) if server else "", AGENT_TYPE),
         "#   | jq -r '.[] | select(.name==\"%s\" and .version==\"%s\") | .configuration_id')"
         % (config_name or "<name>", version or "<version>"),
         "",
-        "# 3. An alle Agenten mit dem Tag verteilen",
+        "# " + tr("srv.fleet.step3"),
         "instana-fleet update-config \\",
         *srv,
         "  --type %s \\" % AGENT_TYPE,
         *tag_lines,
-        '  --configuration-id "${CONFIGURATION_ID:?Configuration-ID aus Schritt 1 oder 2 setzen}"',
+        '  --configuration-id "${CONFIGURATION_ID:?%s}"' % tr("srv.fleet.idMissing"),
         "",
-        "# Rollback: update-config mit der Configuration-ID einer früheren Version erneut ausführen.",
+        "# " + tr("srv.fleet.rollback"),
         "",
     ]
     return {"script": "\n".join(lines), "warnings": warnings}
