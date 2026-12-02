@@ -3,6 +3,8 @@
 import json
 import re as _re
 
+from .i18n import tr
+
 # Kleiner YAML-Leser/-Schreiber (Fallback, wenn PyYAML fehlt)
 # Unterstützt: Block-Mappings und -Listen, Flow-Listen/-Mappings, Strings in
 # '…' und "…", Block-Scalars (| >), Kommentare, YAML-1.1-Typen wie SnakeYAML
@@ -11,7 +13,13 @@ import re as _re
 
 
 class MiniYAMLError(ValueError):
-    pass
+    def __init__(self, msg, duplicate=False):
+        super().__init__(msg)
+        self.duplicate = duplicate  # doppelter Schlüssel (sprachunabhängig erkennbar)
+
+
+def _line(ln, msg):
+    return tr("srv.yaml.line", line=ln, msg=msg)
 
 
 _BOOL_T = {"true", "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON"}
@@ -81,8 +89,8 @@ class _Flow:
     def __init__(self, s, ln):
         self.s, self.i, self.ln = s, 0, ln
 
-    def err(self, msg):
-        raise MiniYAMLError("Zeile %d: %s" % (self.ln, msg))
+    def err(self, msg, duplicate=False):
+        raise MiniYAMLError(_line(self.ln, msg), duplicate)
 
     def ws(self):
         while self.i < len(self.s) and self.s[self.i] in " \t":
@@ -91,7 +99,7 @@ class _Flow:
     def value(self, in_map_key=False):
         self.ws()
         if self.i >= len(self.s):
-            self.err("unerwartetes Zeilenende")
+            self.err(tr("srv.yaml.eol"))
         c = self.s[self.i]
         if c == "[":
             self.i += 1
@@ -108,7 +116,7 @@ class _Flow:
                 if c == "]":
                     return out
                 if c != ",":
-                    self.err("',' oder ']' erwartet")
+                    self.err(tr("srv.yaml.expCommaBracket"))
                 self.ws()
                 if self.s[self.i : self.i + 1] == "]":
                     self.i += 1
@@ -124,11 +132,11 @@ class _Flow:
                 k = self.value(in_map_key=True)
                 self.ws()
                 if self.s[self.i : self.i + 1] != ":":
-                    self.err("':' erwartet")
+                    self.err(tr("srv.yaml.expColon"))
                 self.i += 1
                 v = self.value()
                 if k in out:
-                    self.err("doppelter Schlüssel '%s'" % k)
+                    self.err(tr("srv.yaml.dupKey", key=k), True)
                 out[k] = v
                 self.ws()
                 c = self.s[self.i : self.i + 1]
@@ -136,7 +144,7 @@ class _Flow:
                 if c == "}":
                     return out
                 if c != ",":
-                    self.err("',' oder '}' erwartet")
+                    self.err(tr("srv.yaml.expCommaBrace"))
                 self.ws()
                 if self.s[self.i : self.i + 1] == "}":
                     self.i += 1
@@ -146,7 +154,7 @@ class _Flow:
             while True:
                 j = self.s.find(c, j)
                 if j < 0:
-                    self.err("String ohne schließendes Anführungszeichen")
+                    self.err(tr("srv.yaml.unclosed"))
                 if c == "'" and self.s[j + 1 : j + 2] == "'":
                     j += 2
                     continue
@@ -171,13 +179,13 @@ class _Flow:
 def _inline(s, ln):
     s = s.strip()
     if s[:1] in "&*!":
-        raise MiniYAMLError("Zeile %d: Anker, Aliase und Tags werden ohne PyYAML nicht unterstützt" % ln)
+        raise MiniYAMLError(_line(ln, tr("srv.yaml.anchors")))
     if s[:1] in "[{'\"":
         f = _Flow(s, ln)
         v = f.value()
         f.ws()
         if f.i != len(s):
-            raise MiniYAMLError("Zeile %d: unerwarteter Text nach Wert: %r" % (ln, s[f.i :]))
+            raise MiniYAMLError(_line(ln, tr("srv.yaml.trailing", text=repr(s[f.i :]))))
         return v
     return _resolve(s)
 
@@ -224,7 +232,7 @@ def mini_load(text, allow_dup=False, warnings=None):
             continue
         lead = len(body) - len(body.lstrip(" "))
         if body[lead : lead + 1] == "\t":
-            raise MiniYAMLError("Zeile %d: Tabulator in der Einrückung" % (idx + 1))
+            raise MiniYAMLError(_line(idx + 1, tr("srv.yaml.tab")))
         toks.append([lead, body.strip(), idx])
     if not toks:
         return None
@@ -232,7 +240,7 @@ def mini_load(text, allow_dup=False, warnings=None):
     p.allow_dup, p.warnings = allow_dup, (warnings if warnings is not None else [])
     val, i = p.block(0, toks[0][0])
     if i < len(toks):
-        raise MiniYAMLError("Zeile %d: unerwartete Einrückung" % (toks[i][2] + 1))
+        raise MiniYAMLError(_line(toks[i][2] + 1, tr("srv.yaml.indent")))
     return val
 
 
@@ -240,8 +248,8 @@ class _Parser:
     def __init__(self, toks, raw):
         self.t, self.raw = toks, raw
 
-    def err(self, i, msg):
-        raise MiniYAMLError("Zeile %d: %s" % (self.t[i][2] + 1, msg))
+    def err(self, i, msg, duplicate=False):
+        raise MiniYAMLError(_line(self.t[i][2] + 1, msg), duplicate)
 
     @staticmethod
     def is_item(text):
@@ -252,7 +260,7 @@ class _Parser:
             return self.seq(i, ind)
         if _split_key(self.t[i][1], self.t[i][2] + 1) is None:
             if i + 1 < len(self.t) and self.t[i + 1][0] > ind:
-                self.err(i + 1, "mehrzeilige Werte werden ohne PyYAML nicht unterstützt")
+                self.err(i + 1, tr("srv.yaml.multiline"))
             return _inline(self.t[i][1], self.t[i][2] + 1), i + 1
         return self.map(i, ind)
 
@@ -305,14 +313,12 @@ class _Parser:
         while i < len(self.t) and self.t[i][0] == ind and not self.is_item(self.t[i][1]):
             sk = _split_key(self.t[i][1], self.t[i][2] + 1)
             if sk is None:
-                self.err(i, "'schlüssel: wert' erwartet")
+                self.err(i, tr("srv.yaml.expKeyValue"))
             key, rest = sk
             if key in out:
                 if not self.allow_dup:
-                    self.err(i, "doppelter Schlüssel '%s'" % key)
-                self.warnings.append(
-                    "Zeile %d: doppelter Schlüssel '%s' – der spätere Wert gilt" % (self.t[i][2] + 1, key)
-                )
+                    self.err(i, tr("srv.yaml.dupKey", key=key), True)
+                self.warnings.append(tr("srv.yaml.dupKeyLater", line=self.t[i][2] + 1, key=key))
                 del out[key]
             if rest == "":
                 val, i = self.child(i + 1, ind, True)
@@ -323,7 +329,7 @@ class _Parser:
                 i += 1
             out[key] = val
         if i < len(self.t) and self.t[i][0] > ind:
-            self.err(i, "unerwartete Einrückung")
+            self.err(i, tr("srv.yaml.indent"))
         return out, i
 
     def seq(self, i, ind):
@@ -344,7 +350,7 @@ class _Parser:
                 i += 1
             out.append(val)
         if i < len(self.t) and self.t[i][0] > ind:
-            self.err(i, "unerwartete Einrückung")
+            self.err(i, tr("srv.yaml.indent"))
         return out, i
 
 

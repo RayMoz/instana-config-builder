@@ -46,6 +46,7 @@ ab; Anker, Aliase und Tags werden nicht unterstützt).
   weitere rund 90 Plugin-Schlüssel mit freiem YAML. Eigene Schlüssel lassen sich hinzufügen.
 - **Live-Vorschau** der YAML, optional mit Beschreibungen als Kommentar, Syntaxprüfung inklusive
   doppelter Schlüssel, Kopieren und Herunterladen.
+- **Sprache:** Deutsch und Englisch, Umschalter „DE | EN“ oben rechts (siehe unten).
 
 Der Server lauscht nur auf `127.0.0.1` und lehnt Schreibzugriffe fremder Webseiten ab.
 
@@ -125,9 +126,12 @@ icb/                        Python-Paket
   repo.py                   Konfigurations-Repository: Pfad aus Tags
   merge.py                  mehrere Dateien wie der Agent zusammenführen
   fleet.py                  instana-fleet-Befehle erzeugen
+  i18n.py                   Sprache je Anfrage, Server-Meldungen übersetzen
   server.py                 HTTP-Server und Kommandozeile
 web/                        Oberfläche (index.html, app.js, app.css)
+  i18n/<sprache>.json       Texte der Oberfläche und Server-Meldungen
 catalog/                    Plugin-Katalog (eine JSON-Datei pro Plugin)
+  i18n/<sprache>.json       Übersetzungen der Katalogtexte
   plugins/<schlüssel>.json
   fragments/<name>.json     wiederverwendbare Feldgruppen
   categories.json           Reihenfolge der Gruppen
@@ -147,6 +151,31 @@ python3 -m unittest discover -s tests -t .
 ```
 
 VS Code prüft die Katalogdateien beim Bearbeiten automatisch gegen `catalog/schema.json`.
+
+## Sprachen
+
+Die Oberfläche gibt es auf Deutsch und Englisch. Der Umschalter oben rechts wechselt sofort; die Wahl
+wird im Browser gespeichert, ohne Wahl gilt die Browsersprache. Die Sprache gilt für Oberfläche,
+Server-Meldungen, die Kommentare in der erzeugten YAML, das Fleet-Skript und alle Katalogtexte.
+Schlüssel und Werte der Konfiguration bleiben natürlich unverändert.
+
+Eine weitere Sprache (z. B. Französisch) braucht keine Codeänderung:
+
+1. `web/i18n/de.json` nach `web/i18n/fr.json` kopieren, `_meta.name` setzen (`"Français"`) und die
+   Texte übersetzen. Platzhalter wie `{name}` und HTML wie `<code>` beibehalten. Fehlende Schlüssel
+   fallen auf Deutsch zurück.
+2. `catalog/i18n/en.json` nach `catalog/i18n/fr.json` kopieren und die Werte übersetzen. Schlüssel ist
+   jeweils der deutsche Originaltext aus dem Katalog; fehlende Einträge bleiben deutsch.
+3. Prüfen:
+
+```bash
+python3 tools/validate_catalog.py --missing   # fehlende Katalogtexte
+python3 -m unittest tests.test_i18n           # gleiche Schlüssel und Platzhalter wie Deutsch
+```
+
+Nach dem Neustart des Servers erscheint die Sprache automatisch im Umschalter. Kommen neue
+Katalogtexte hinzu (neues Plugin, neue Beschreibung), gehört die Übersetzung in
+`catalog/i18n/en.json`; `tools/validate_catalog.py` meldet, was fehlt.
 
 ## Mitarbeit
 

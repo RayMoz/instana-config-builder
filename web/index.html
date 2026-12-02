@@ -6,44 +6,31 @@
     <title>Instana configuration.yaml Builder</title>
     <link rel="stylesheet" href="app.css" />
   </head>
+  <!-- Texte: data-i18n (Text), data-i18n-html (mit <code>), data-i18n-title, -placeholder, -aria-label
+       → Schlüssel in web/i18n/<sprache>.json; der deutsche Text hier ist nur der Ausgangszustand. -->
   <body>
     <header>
       <h1>Instana configuration.yaml Builder <small id="ver"></small></h1>
-      <div class="curfile" title="Aktuelle Datei">
-        <span class="lbl">Datei</span><span id="curfile">–</span
-        ><span id="dirty" class="dirty" hidden>geändert</span>
+      <div class="curfile" title="Aktuelle Datei" data-i18n-title="hdr.file.title">
+        <span class="lbl" data-i18n="hdr.file">Datei</span><span id="curfile">–</span
+        ><span id="dirty" class="dirty" data-i18n="hdr.dirty" hidden>geändert</span>
+      </div>
+      <div class="langsw" id="langSw" role="group" aria-label="Sprache" data-i18n-aria-label="lang.label" hidden>
+        <span class="lbl" aria-hidden="true">🌐</span>
       </div>
       <div class="tools">
         <input type="file" id="file" accept=".yaml,.yml,text/yaml,text/plain" hidden />
-        <button class="btn" id="bNew" title="Leere Konfiguration beginnen">Neu</button>
-        <button class="btn" id="bOpen" title="YAML-Datei einlesen">Öffnen …</button>
-        <button class="btn primary" id="bSave" title="In die aktuelle Datei speichern">Speichern</button>
-        <button class="btn" id="bSaveAs" title="Verzeichnis und Dateinamen wählen">Speichern unter …</button>
-        <button
-          class="btn repo"
-          id="bRepo"
-          title="Im Konfigurations-Repository ablegen – Verzeichnis und Dateiname ergeben sich aus den Tags"
-        >
-          Ins Repository …
-        </button>
-        <button
-          class="btn repo"
-          id="bFleet"
-          title="instana-fleet-Befehle zum Hochladen und Verteilen der gespeicherten Datei anzeigen"
-        >
-          Fleet-Befehle …
-        </button>
+        <button class="btn" id="bNew" title="Leere Konfiguration beginnen" data-i18n="btn.new" data-i18n-title="btn.new.title">Neu</button>
+        <button class="btn" id="bOpen" title="YAML-Datei einlesen" data-i18n="btn.open" data-i18n-title="btn.open.title">Öffnen …</button>
+        <button class="btn primary" id="bSave" title="In die aktuelle Datei speichern" data-i18n="btn.save" data-i18n-title="btn.save.title">Speichern</button>
+        <button class="btn" id="bSaveAs" title="Verzeichnis und Dateinamen wählen" data-i18n="btn.saveAs" data-i18n-title="btn.saveAs.title">Speichern unter …</button>
+        <button class="btn repo" id="bRepo" data-i18n="btn.repo" data-i18n-title="btn.repo.title">Ins Repository …</button>
+        <button class="btn repo" id="bFleet" data-i18n="btn.fleet" data-i18n-title="btn.fleet.title">Fleet-Befehle …</button>
         <span class="vsep"></span>
-        <button
-          class="btn repo"
-          id="bMerge"
-          title="Mehrere configuration*.yaml so zusammenführen, wie der Agent sie auswertet"
-        >
-          Endgültige Konfig prüfen …
-        </button>
-        <button class="btn" id="bValidate">Prüfen</button>
-        <button class="btn" id="bCopy">Kopieren</button>
-        <button class="btn" id="bDownload">Herunterladen</button>
+        <button class="btn repo" id="bMerge" data-i18n="btn.merge" data-i18n-title="btn.merge.title">Endgültige Konfig prüfen …</button>
+        <button class="btn" id="bValidate" data-i18n="btn.validate">Prüfen</button>
+        <button class="btn" id="bCopy" data-i18n="btn.copy">Kopieren</button>
+        <button class="btn" id="bDownload" data-i18n="btn.download">Herunterladen</button>
       </div>
     </header>
     <main>
@@ -54,19 +41,22 @@
           type="search"
           placeholder="Plugin suchen (Name oder Schlüssel)"
           aria-label="Plugins durchsuchen"
+          data-i18n-placeholder="cat.search.ph"
+          data-i18n-aria-label="cat.search.aria"
         />
-        <div class="filters" role="group" aria-label="Filter">
-          <button class="chip" data-f="all" aria-pressed="true">Alle</button>
-          <button class="chip" data-f="doc" aria-pressed="false">Mit Optionen</button>
-          <button class="chip" data-f="sel" aria-pressed="false">Ausgewählt</button>
+        <div class="filters" role="group" aria-label="Filter" data-i18n-aria-label="cat.filter.aria">
+          <button class="chip" data-f="all" aria-pressed="true" data-i18n="cat.filter.all">Alle</button>
+          <button class="chip" data-f="doc" aria-pressed="false" data-i18n="cat.filter.doc">Mit Optionen</button>
+          <button class="chip" data-f="sel" aria-pressed="false" data-i18n="cat.filter.sel">Ausgewählt</button>
         </div>
         <div id="cats"></div>
         <div class="custom">
-          <label for="ckey">Anderen Schlüssel hinzufügen</label>
+          <label for="ckey" data-i18n="cat.custom.label">Anderen Schlüssel hinzufügen</label>
           <div class="row">
             <input id="ckey" placeholder="com.instana.plugin.xyz" spellcheck="false" /><button
               class="btn"
               id="cadd"
+              data-i18n="cat.custom.add"
             >
               Hinzufügen
             </button>
@@ -78,33 +68,45 @@
         <div class="pvh">
           <h2>configuration.yaml</h2>
           <span class="sp"></span>
-          <label class="opt"><input type="checkbox" id="optComments" /> Beschreibungen als Kommentare</label>
+          <label class="opt"
+            ><input type="checkbox" id="optComments" />
+            <span data-i18n="pv.comments">Beschreibungen als Kommentare</span></label
+          >
         </div>
-        <div id="status" class="status info" role="status">
+        <div id="status" class="status info" role="status" data-i18n="status.start">
           Links Plugins auswählen. Die Vorschau aktualisiert sich beim Tippen.
         </div>
-        <pre id="yaml" aria-label="YAML-Vorschau"></pre>
+        <pre id="yaml" aria-label="YAML-Vorschau" data-i18n-aria-label="pv.aria"></pre>
       </section>
     </main>
     <dialog id="dlg" aria-labelledby="dlgTitle">
       <form method="dialog" class="dlg" id="dlgForm">
         <div class="dlg-hd">
           <h2 id="dlgTitle">Öffnen</h2>
-          <button class="btn small" value="cancel" formnovalidate>Schließen</button>
+          <button class="btn small" value="cancel" formnovalidate data-i18n="dlg.close">Schließen</button>
         </div>
         <div class="dlg-path">
-          <button type="button" class="btn small" id="dUp" title="Übergeordnetes Verzeichnis">↑</button
-          ><button type="button" class="btn small" id="dHome" title="Home-Verzeichnis">~</button
-          ><button type="button" class="btn small" id="dRepo" title="Konfigurations-Repository">Repository</button
-          ><input id="dDir" spellcheck="false" aria-label="Verzeichnis" /><button
+          <button type="button" class="btn small" id="dUp" title="Übergeordnetes Verzeichnis" data-i18n-title="dlg.up">↑</button
+          ><button type="button" class="btn small" id="dHome" title="Home-Verzeichnis" data-i18n-title="dlg.home">~</button
+          ><button
+            type="button"
+            class="btn small"
+            id="dRepo"
+            title="Konfigurations-Repository"
+            data-i18n="dlg.repo"
+            data-i18n-title="dlg.repo.title"
+          >
+            Repository</button
+          ><input id="dDir" spellcheck="false" aria-label="Verzeichnis" data-i18n-aria-label="dlg.dir" /><button
             type="button"
             class="btn small"
             id="dGo"
+            data-i18n="dlg.go"
           >
             Wechseln
           </button>
         </div>
-        <div class="dlg-list" id="dList" role="listbox" aria-label="Dateien"></div>
+        <div class="dlg-list" id="dList" role="listbox" aria-label="Dateien" data-i18n-aria-label="dlg.files"></div>
         <div class="dlg-name">
           <label for="dName" id="dNameLbl">Dateiname</label
           ><input id="dName" spellcheck="false" placeholder="configuration.yaml" />
@@ -116,11 +118,14 @@
             class="btn"
             id="dUpload"
             title="Datei vom Rechner hochladen (auch per Drag & Drop auf die Seite)"
+            data-i18n="dlg.upload"
+            data-i18n-title="dlg.upload.title"
           >
             Datei hochladen …
           </button>
           <label class="opt" id="dBakWrap"
-            ><input type="checkbox" id="dBak" checked /> Sicherung (.bak) anlegen</label
+            ><input type="checkbox" id="dBak" checked />
+            <span data-i18n="dlg.backup">Sicherung (.bak) anlegen</span></label
           >
           <span class="sp"></span>
           <button type="button" class="btn primary" id="dOk">Öffnen</button>
@@ -130,16 +135,16 @@
     <dialog id="rdlg" aria-labelledby="rTitle">
       <form method="dialog" class="dlg">
         <div class="dlg-hd">
-          <h2 id="rTitle">Ins Repository speichern</h2>
-          <button class="btn small" value="cancel" formnovalidate>Schließen</button>
+          <h2 id="rTitle" data-i18n="repo.title">Ins Repository speichern</h2>
+          <button class="btn small" value="cancel" formnovalidate data-i18n="dlg.close">Schließen</button>
         </div>
         <div class="rbody">
-          <div class="rrow"><span class="lbl">Repository</span><code id="rDir"></code></div>
+          <div class="rrow"><span class="lbl" data-i18n="repo.dir">Repository</span><code id="rDir"></code></div>
           <div class="rrow">
-            <span class="lbl">Tags</span><span id="rTags" class="rtags"></span>
+            <span class="lbl" data-i18n="repo.tags">Tags</span><span id="rTags" class="rtags"></span>
           </div>
           <div class="rrow">
-            <label class="lbl" for="rName">Name</label>
+            <label class="lbl" for="rName" data-i18n="repo.name">Name</label>
             <span class="rname"
               ><span class="fix">configuration-</span><input id="rName" spellcheck="false" /><span class="fix"
                 >.yaml</span
@@ -147,79 +152,97 @@
             >
           </div>
           <div class="rrow">
-            <label class="lbl" for="rPattern">Muster</label>
+            <label class="lbl" for="rPattern" data-i18n="repo.pattern">Muster</label>
             <input id="rPattern" spellcheck="false" />
-            <button type="button" class="btn small" id="rDefault" title="Standardmuster einsetzen">Standard</button>
+            <button
+              type="button"
+              class="btn small"
+              id="rDefault"
+              title="Standardmuster einsetzen"
+              data-i18n="repo.default"
+              data-i18n-title="repo.default.title"
+            >
+              Standard
+            </button>
           </div>
-          <p class="rhelp">
-            <code>{tag:KEY}</code> Wert des Tags <code>KEY=wert</code> ·
-            <code>{zone}</code> availability-zone ·
-            <code>{tags}</code> übrige Tags, mit „-“ verbunden ·
-            <code>{name}</code> Name aus dem Feld oben (leer: wie <code>{tags}</code>). Fehlt ein Wert, entfällt
-            die Verzeichnisebene.
-            Verzeichnisse wie <code>team=Organisation</code> entsprechen dem Selektor <code>instana-fleet … --tag team=Organisation</code>.
-          </p>
+          <p class="rhelp" data-i18n-html="repo.help"></p>
           <div class="rtarget">
-            <span class="lbl">Zieldatei</span>
+            <span class="lbl" data-i18n="repo.target">Zieldatei</span>
             <code id="rRel"></code>
             <span id="rState" class="tag"></span>
           </div>
           <div class="dlg-msg" id="rMsg" hidden></div>
         </div>
         <div class="dlg-ft">
-          <label class="opt"><input type="checkbox" id="rBak" checked /> Sicherung (.bak) anlegen</label>
+          <label class="opt"
+            ><input type="checkbox" id="rBak" checked />
+            <span data-i18n="dlg.backup">Sicherung (.bak) anlegen</span></label
+          >
           <span class="sp"></span>
-          <button class="btn" value="cancel" formnovalidate>Abbrechen</button>
-          <button type="button" class="btn primary" id="rOk">Speichern</button>
+          <button class="btn" value="cancel" formnovalidate data-i18n="dlg.cancel">Abbrechen</button>
+          <button type="button" class="btn primary" id="rOk" data-i18n="dlg.saveBtn">Speichern</button>
         </div>
       </form>
     </dialog>
     <dialog id="mdlg" class="wide" aria-labelledby="mTitle">
       <form method="dialog" class="dlg">
         <div class="dlg-hd">
-          <h2 id="mTitle">Endgültige Konfiguration prüfen</h2>
-          <button class="btn small" value="cancel" formnovalidate>Schließen</button>
+          <h2 id="mTitle" data-i18n="merge.title">Endgültige Konfiguration prüfen</h2>
+          <button class="btn small" value="cancel" formnovalidate data-i18n="dlg.close">Schließen</button>
         </div>
-        <p class="rhelp">
-          Wie der Agent: zuerst <code>configuration.yaml</code>, dann alle <code>configuration-*.yaml</code>
-          streng alphanumerisch. Spätere Dateien überschreiben Werte, Listen werden ergänzt. Maßgeblich ist
-          nur der Dateiname, nicht das Verzeichnis.
-        </p>
+        <p class="rhelp" data-i18n-html="merge.help"></p>
         <div class="mgrid">
           <div class="mcol">
-            <h3>Dateien suchen</h3>
+            <h3 data-i18n="merge.find">Dateien suchen</h3>
             <div class="dlg-path">
-              <button type="button" class="btn small" id="mUp" title="Übergeordnetes Verzeichnis">↑</button
-              ><button type="button" class="btn small" id="mHome" title="Home-Verzeichnis">~</button
-              ><button type="button" class="btn small" id="mRepo" title="Konfigurations-Repository">
+              <button type="button" class="btn small" id="mUp" title="Übergeordnetes Verzeichnis" data-i18n-title="dlg.up">↑</button
+              ><button type="button" class="btn small" id="mHome" title="Home-Verzeichnis" data-i18n-title="dlg.home">~</button
+              ><button
+                type="button"
+                class="btn small"
+                id="mRepo"
+                title="Konfigurations-Repository"
+                data-i18n="dlg.repo"
+                data-i18n-title="dlg.repo.title"
+              >
                 Repository</button
-              ><input id="mDir" spellcheck="false" aria-label="Verzeichnis" />
+              ><input id="mDir" spellcheck="false" aria-label="Verzeichnis" data-i18n-aria-label="dlg.dir" />
             </div>
-            <div class="dlg-list mlist" id="mList" aria-label="Dateien im Verzeichnis"></div>
-            <button type="button" class="btn small" id="mAddAll">
+            <div class="dlg-list mlist" id="mList" aria-label="Dateien im Verzeichnis" data-i18n-aria-label="merge.listAria"></div>
+            <button type="button" class="btn small" id="mAddAll" data-i18n="merge.addAll">
               Alle configuration*.yaml in diesem Verzeichnis auswählen
             </button>
           </div>
           <div class="mcol">
-            <h3>Auswahl in Lesereihenfolge <span id="mCount" class="tag"></span></h3>
+            <h3><span data-i18n="merge.selection">Auswahl in Lesereihenfolge</span> <span id="mCount" class="tag"></span></h3>
             <ol class="morder" id="mSel"></ol>
             <div class="mrow">
-              <button type="button" class="btn small" id="mClear">Auswahl leeren</button>
+              <button type="button" class="btn small" id="mClear" data-i18n="merge.clear">Auswahl leeren</button>
               <span class="sp"></span>
-              <button type="button" class="btn primary" id="mRun">Auswerten</button>
+              <button type="button" class="btn primary" id="mRun" data-i18n="merge.run">Auswerten</button>
             </div>
           </div>
         </div>
         <div id="mResult" hidden>
           <div class="dlg-msg" id="mMsg" hidden></div>
-          <h3>Überschriebene Optionen <span id="mConfN" class="tag"></span></h3>
+          <h3><span data-i18n="merge.overridden">Überschriebene Optionen</span> <span id="mConfN" class="tag"></span></h3>
           <div id="mConf"></div>
           <div class="mrow">
-            <h3>Ergebnis</h3>
-            <label class="opt"><input type="checkbox" id="mOrigin" checked /> Herkunft als Kommentar</label>
+            <h3 data-i18n="merge.result">Ergebnis</h3>
+            <label class="opt"
+              ><input type="checkbox" id="mOrigin" checked />
+              <span data-i18n="merge.origin">Herkunft als Kommentar</span></label
+            >
             <span class="sp"></span>
-            <button type="button" class="btn small" id="mCopy">Kopieren</button>
-            <button type="button" class="btn small" id="mToEditor" title="Ergebnis ohne Kommentare im Editor öffnen">
+            <button type="button" class="btn small" id="mCopy" data-i18n="btn.copy">Kopieren</button>
+            <button
+              type="button"
+              class="btn small"
+              id="mToEditor"
+              title="Ergebnis ohne Kommentare im Editor öffnen"
+              data-i18n="merge.toEditor"
+              data-i18n-title="merge.toEditor.title"
+            >
               In den Editor übernehmen
             </button>
           </div>
@@ -230,50 +253,60 @@
     <dialog id="fdlg" class="wide" aria-labelledby="fTitle">
       <form method="dialog" class="dlg">
         <div class="dlg-hd">
-          <h2 id="fTitle">Fleet-Befehle</h2>
-          <button class="btn small" value="cancel" formnovalidate>Schließen</button>
+          <h2 id="fTitle" data-i18n="fleet.title">Fleet-Befehle</h2>
+          <button class="btn small" value="cancel" formnovalidate data-i18n="dlg.close">Schließen</button>
         </div>
-        <p class="rhelp">
-          Befehle für <code>instana-fleet</code> (Agent Fleet Management, Preview) – werden nur angezeigt, nicht
-          ausgeführt. Hochgeladen wird die gespeicherte Datei auf der Platte.
-        </p>
+        <p class="rhelp" data-i18n-html="fleet.help"></p>
         <div class="rbody">
-          <div class="rrow"><span class="lbl">Datei</span><code id="fPath"></code></div>
+          <div class="rrow"><span class="lbl" data-i18n="fleet.file">Datei</span><code id="fPath"></code></div>
           <div class="rrow">
-            <label class="lbl" for="fName">Name</label>
+            <label class="lbl" for="fName" data-i18n="fleet.name">Name</label>
             <input id="fName" class="finput" spellcheck="false" placeholder="--config-name" />
-            <label class="lbl short" for="fVer">Version</label>
+            <label class="lbl short" for="fVer" data-i18n="fleet.version">Version</label>
             <input id="fVer" class="finput ver" spellcheck="false" placeholder="1.0.0" />
-            <button type="button" class="btn small" id="fBump" title="Patch-Version erhöhen (1.0.0 → 1.0.1)">
+            <button
+              type="button"
+              class="btn small"
+              id="fBump"
+              title="Patch-Version erhöhen (1.0.0 → 1.0.1)"
+              data-i18n-title="fleet.bump.title"
+            >
               +1
             </button>
           </div>
           <div class="rrow">
-            <span class="lbl">Agenten mit</span>
+            <span class="lbl" data-i18n="fleet.agents">Agenten mit</span>
             <span id="fTags" class="rtags"></span>
-            <input id="fTagAdd" class="finput tagadd" spellcheck="false" placeholder="weiterer Tag, z. B. hostname=…" />
+            <input
+              id="fTagAdd"
+              class="finput tagadd"
+              spellcheck="false"
+              placeholder="weiterer Tag, z. B. hostname=…"
+              data-i18n-placeholder="fleet.tagAdd.ph"
+            />
           </div>
           <div class="rrow">
-            <label class="lbl" for="fServer">Server</label>
+            <label class="lbl" for="fServer" data-i18n="fleet.server">Server</label>
             <input
               id="fServer"
               class="finput"
               spellcheck="false"
               placeholder="optional – sonst aus INSTANA_SERVER (Hostname ohne https://)"
+              data-i18n-placeholder="fleet.server.ph"
             />
           </div>
           <div class="dlg-msg" id="fMsg" hidden></div>
           <div class="mrow">
-            <h3>Befehle</h3>
+            <h3 data-i18n="fleet.commands">Befehle</h3>
             <span class="sp"></span>
-            <button type="button" class="btn small" id="fCopy">Kopieren</button>
-            <button type="button" class="btn small" id="fDownload">Als Skript herunterladen</button>
+            <button type="button" class="btn small" id="fCopy" data-i18n="btn.copy">Kopieren</button>
+            <button type="button" class="btn small" id="fDownload" data-i18n="fleet.download">Als Skript herunterladen</button>
           </div>
           <pre id="fScript" class="myaml"></pre>
         </div>
       </form>
     </dialog>
-    <div id="drop" hidden><div>YAML-Datei hier ablegen</div></div>
+    <div id="drop" hidden><div data-i18n="drop">YAML-Datei hier ablegen</div></div>
     <script src="app.js"></script>
   </body>
 </html>

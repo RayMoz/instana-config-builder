@@ -1,5 +1,6 @@
 """Abbildung einer geparsten configuration.yaml auf den Katalog (Formularwerte)."""
 
+from .i18n import tr
 from .yamlio import dump as _dump, load_yaml
 
 
@@ -90,7 +91,7 @@ def import_yaml(text, catalog_by_key):
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise ValueError("Die Datei enthält kein YAML-Mapping auf oberster Ebene.")
+        raise ValueError(tr("srv.noMapping"))
     plugins = []
     for key, body in data.items():
         key = str(key)
@@ -115,11 +116,11 @@ def validate_yaml(text, catalog_by_key):
     except Exception as e:  # noqa: BLE001  (yaml.YAMLError oder MiniYAMLError)
         return {"ok": False, "message": str(e)}
     if data is None:
-        return {"ok": True, "message": "Leere Konfiguration."}
+        return {"ok": True, "message": tr("srv.emptyConfig")}
     if not isinstance(data, dict):
-        return {"ok": False, "message": "Oberste Ebene ist kein Mapping."}
+        return {"ok": False, "message": tr("srv.topNotMapping")}
     unknown = [k for k in data if str(k) not in catalog_by_key]
-    msg = "YAML ist gültig: %d Abschnitt(e)." % len(data)
+    msg = tr("srv.valid", n=len(data))
     if unknown:
-        msg += " Nicht im Katalog: " + ", ".join(map(str, unknown))
+        msg += tr("srv.notInCatalog", keys=", ".join(map(str, unknown)))
     return {"ok": True, "message": msg}

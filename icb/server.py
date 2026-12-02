@@ -9,8 +9,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import VERSION
-from .catalog import CatalogError, default_dir, load_catalog
+from . import VERSION, i18n
+from .catalog import CatalogError, default_dir, load_catalog, load_texts, translate
 from .files import list_dir, open_file, save_file
 from .importer import import_yaml, validate_yaml
 from .fleet import plan as fleet_plan
@@ -33,6 +33,8 @@ class Handler(BaseHTTPRequestHandler):
     catalog = []  # interne Form
     categories = []
     by_key = {}
+    catalog_dir = None
+    _translated = {}  # Sprache → (plugins, categories)
 
     def log_message(self, fmt, *args):  # ruhig bleiben
         pass
@@ -60,9 +62,24 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         return origin is None or origin.split("://", 1)[-1] == host
 
+    def _set_lang(self, qs=None):
+        code = ((qs or {}).get("lang") or [None])[0] or self.headers.get("X-ICB-Lang")
+        i18n.set_lang(code)
+
+    def _catalog(self):
+        lang = i18n.get_lang()
+        if lang == i18n.DEFAULT:
+            return self.catalog, self.categories
+        hit = self._translated.get(lang)
+        if hit is None:
+            hit = translate(self.catalog, self.categories, load_texts(lang, self.catalog_dir))
+            self._translated[lang] = hit
+        return hit
+
     def do_GET(self):
         u = urlparse(self.path)
         path, qs = u.path, parse_qs(u.query)
+        self._set_lang(qs)
         if path in STATIC:
             name, ctype = STATIC[path]
             try:
@@ -70,8 +87,16 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, fh.read(), ctype)
             except OSError:
                 self._send(500, "Datei fehlt: web/%s" % name, "text/plain; charset=utf-8")
+        elif path.startswith("/i18n/") and path.endswith(".json"):
+            code = path[len("/i18n/") : -len(".json")]
+            msgs = i18n.messages(code) if i18n.CODE.match(code) else {}
+            if msgs:
+                self._json(200, msgs)
+            else:
+                self._send(404, "nicht gefunden", "text/plain; charset=utf-8")
         elif path == "/api/catalog":
-            self._json(200, {"plugins": self.catalog, "categories": self.categories})
+            plugins, categories = self._catalog()
+            self._json(200, {"plugins": plugins, "categories": categories, "lang": i18n.get_lang()})
         elif path == "/api/info":
             initial, err = None, None
             if self.cfg.get("input"):
@@ -92,6 +117,7 @@ class Handler(BaseHTTPRequestHandler):
                     "initial": initial,
                     "error": err,
                     "repo": self.repo.info(),
+                    "languages": i18n.languages(),
                 },
             )
         elif path == "/api/ls":
@@ -100,14 +126,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "nicht gefunden", "text/plain; charset=utf-8")
 
     def do_POST(self):
+        self._set_lang()
         if not self._same_origin():
-            self._json(403, {"ok": False, "message": "Fremder Ursprung abgelehnt."})
+            self._json(403, {"ok": False, "message": i18n.tr("srv.foreignOrigin")})
             return
         path = self.path.split("?", 1)[0]
         try:
             body = self._body()
         except Exception as e:  # noqa: BLE001
-            self._json(400, {"ok": False, "message": "Ungültige Anfrage: %s" % e})
+            self._json(400, {"ok": False, "message": i18n.tr("srv.badRequest", err=e)})
             return
         if path == "/api/validate":
             self._json(200, validate_yaml(body.get("yaml", ""), self.by_key))
@@ -115,12 +142,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self._json(200, dict(ok=True, **import_yaml(body.get("yaml", ""), self.by_key)))
             except Exception as e:  # noqa: BLE001
-                self._json(200, {"ok": False, "message": "Datei konnte nicht gelesen werden: %s" % e})
+                self._json(200, {"ok": False, "message": i18n.tr("srv.readFailed", err=e)})
         elif path == "/api/open":
             try:
                 self._json(200, dict(ok=True, **open_file(body.get("path", ""), self.by_key)))
             except Exception as e:  # noqa: BLE001
-                self._json(200, {"ok": False, "message": "Datei konnte nicht geöffnet werden: %s" % e})
+                self._json(200, {"ok": False, "message": i18n.tr("srv.openFailed", err=e)})
         elif path == "/api/save":
             self._json(
                 200,
@@ -134,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/merge":
             paths = [p for p in body.get("paths") or [] if isinstance(p, str) and p.strip()]
             if not paths:
-                self._json(200, {"ok": False, "message": "Keine Dateien ausgewählt."})
+                self._json(200, {"ok": False, "message": i18n.tr("srv.noFiles")})
                 return
             try:
                 self._json(
@@ -142,10 +169,10 @@ class Handler(BaseHTTPRequestHandler):
                     evaluate([os.path.abspath(os.path.expanduser(p)) for p in paths]),
                 )
             except Exception as e:  # noqa: BLE001
-                self._json(200, {"ok": False, "message": "Auswertung fehlgeschlagen: %s" % e})
+                self._json(200, {"ok": False, "message": i18n.tr("srv.mergeFailed", err=e)})
         elif path == "/api/fleet":
             if not body.get("path"):
-                self._json(200, {"ok": False, "message": "Bitte die Konfiguration zuerst speichern."})
+                self._json(200, {"ok": False, "message": i18n.tr("srv.saveFirst")})
                 return
             try:
                 self._json(200, fleet_plan(body, self.repo.root))
@@ -171,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 self._json(200, {"ok": False, "message": str(e)})
         else:
-            self._json(404, {"ok": False, "message": "Unbekannter Endpunkt"})
+            self._json(404, {"ok": False, "message": i18n.tr("srv.unknownEndpoint")})
 
 
 def make_server(port=0, catalog_dir=None, input_path=None, output="configuration.yaml", repo="repository"):
@@ -186,6 +213,8 @@ def make_server(port=0, catalog_dir=None, input_path=None, output="configuration
             "catalog": plugins,
             "categories": categories,
             "by_key": {p["key"]: p for p in plugins},
+            "catalog_dir": catalog_dir,
+            "_translated": {},
         },
     )
     return ThreadingHTTPServer(("127.0.0.1", port), handler)

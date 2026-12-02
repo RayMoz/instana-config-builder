@@ -49,6 +49,15 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen 
   Konfigurationsname, Version und Tag-Selektoren aus dem Repository-Pfad; Hinweise bei
   unpassendem Dateinamen, fehlendem oder unvollständigem Selektor; Kopieren oder Download als
   Shell-Skript. Neuer API-Endpunkt `/api/fleet`.
+- Mehrsprachigkeit: Oberfläche auf Deutsch und Englisch, Umschalter „DE | EN“ im Kopf. Die Wahl wird
+  im Browser gespeichert; ohne Wahl gilt die Browsersprache. Übersetzt sind Oberfläche,
+  Server-Meldungen, Kommentare in der erzeugten YAML und im Fleet-Skript sowie alle Katalogtexte
+  (Kategorien, Beschreibungen, Hinweise). Weitere Sprachen: je eine Datei unter `web/i18n/` und
+  `catalog/i18n/`, ohne Codeänderung. `tools/validate_catalog.py` meldet fehlende Übersetzungen.
+
+### Geändert
+
+- Doppelte YAML-Schlüssel werden unabhängig von der Sprache der Fehlermeldung erkannt.
 
 ### Behoben
 

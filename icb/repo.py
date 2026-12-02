@@ -21,6 +21,7 @@ import os
 import re
 
 from .files import save_file
+from .i18n import tr
 from .yamlio import load_yaml
 
 DEFAULT_PATTERN = "team={tag:team}/env={tag:env}/configuration-{name}.yaml"
@@ -133,7 +134,7 @@ class Repo:
         rel, used, missing = render(pattern or self.settings()["pattern"], info, name)
         path = os.path.abspath(os.path.join(self.root, *rel.split("/")))
         if os.path.commonpath([path, self.root]) != self.root:
-            raise ValueError("Pfad liegt außerhalb des Repositorys: %s" % rel)
+            raise ValueError(tr("srv.repo.outside", rel=rel))
         return {
             "rel": rel,
             "path": path,
@@ -142,10 +143,7 @@ class Repo:
             "zone": info["zone"],
             "used": used,
             "missing": missing,
-            "warnings": [] if AGENT_NAME.match(rel.rsplit("/", 1)[-1]) else [
-                "Der Agent akzeptiert nur configuration.yaml oder configuration-<suffix>.yaml "
-                "(Buchstaben, Ziffern, . _ -)."
-            ],
+            "warnings": [] if AGENT_NAME.match(rel.rsplit("/", 1)[-1]) else [tr("srv.repo.agentName")],
         }
 
     def save(self, text, pattern=None, overwrite=False, backup=True, name=""):
